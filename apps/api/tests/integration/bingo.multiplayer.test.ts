@@ -1,4 +1,4 @@
-import type { SessionEndedPayload, SessionStartedPayload } from '@bitlobby/contracts';
+import type { RematchResultDto, SessionEndedPayload, SessionStartedPayload } from '@bitlobby/contracts';
 import type {
   BingoGameResultEvent,
   BingoLineCompletedEvent,
@@ -250,5 +250,102 @@ describe('Bingo rooms and player management', () => {
       ok: false,
       error: { code: 'NOT_A_PARTICIPANT' },
     });
+  });
+});
+
+describe('rematch', () => {
+  /** Starts a session for `count` players and plays it to the end. */
+  async function finishedGame(count: number) {
+    const game = await startSession(count);
+    await emitOk(game.tracked[0]!.player.socket, 'bingo:game:start', { sessionId: game.sessionId, requestId: requestId() });
+    await game.tracked[0]!.state.next((s) => s.public.phase === 'PLAYING');
+    await playToCompletion(game.sessionId, game.tracked);
+    for (const t of game.tracked) await t.ended.next((e) => e.sessionId === game.sessionId);
+    return game;
+  }
+  const vote = (t: Tracked, roomId: string) => t.player.api.post<RematchResultDto>(`/api/rooms/${roomId}/rematch`);
+
+  it('starts the next game with the same players once every member votes', async () => {
+    const { room, sessionId, tracked } = await finishedGame(2);
+    const [a, b] = tracked as [Tracked, Tracked];
+
+    const outsider = await createPlayer(server);
+    players.push(outsider);
+    expect((await outsider.api.post(`/api/rooms/${room.id}/rematch`)).status).toBe(403);
+
+    const first = await vote(b, room.id);
+    expect(first.status).toBe(200);
+    if (first.body.status !== 'waiting') throw new Error(`expected waiting, got ${JSON.stringify(first.body)}`);
+    const readiness = Object.fromEntries(first.body.room.members.map((m) => [m.user.id, m.isReady]));
+    expect(readiness).toEqual({ [a.player.id]: false, [b.player.id]: true });
+    expect(first.body.room.status).toBe('LOBBY');
+
+    const second = await vote(a, room.id);
+    if (second.body.status !== 'started') throw new Error(`expected started, got ${JSON.stringify(second.body)}`);
+    const next = second.body.sessionId;
+    expect(next).not.toBe(sessionId);
+    for (const t of tracked) expect((await t.started.next((e) => e.sessionId === next)).roomId).toBe(room.id);
+    const session = await prisma.gameSession.findUniqueOrThrow({ where: { id: next }, include: { players: true } });
+    expect(session.players.map((p) => p.userId).sort()).toEqual([a.player.id, b.player.id].sort());
+    expect(session.config).toMatchObject({ turnTimeLimitSeconds: 120, setupTimeLimitSeconds: 180 });
+
+    // A late vote joins the rematch that is already running.
+    expect((await vote(b, room.id)).body).toEqual({ status: 'started', sessionId: next });
+  });
+
+  it('starts exactly one session when the last votes arrive together', async () => {
+    const { room, tracked } = await finishedGame(3);
+    const [a, b, c] = tracked as [Tracked, Tracked, Tracked];
+    expect((await vote(a, room.id)).body.status).toBe('waiting');
+
+    // The room lock orders the two votes: the first may still see the other missing.
+    const votes = (await Promise.all([vote(b, room.id), vote(c, room.id)])).map((v) => v.body);
+    const started = votes.filter((v) => v.status === 'started');
+    expect(started.length).toBeGreaterThanOrEqual(1);
+    expect(new Set(started.map((v) => v.sessionId)).size).toBe(1);
+    for (const t of tracked) await t.started.next((e) => e.sessionId === started[0]!.sessionId);
+    expect(await prisma.gameSession.count({ where: { roomId: room.id } })).toBe(2);
+    expect(await prisma.gameSession.count({ where: { roomId: room.id, status: 'ACTIVE' } })).toBe(1);
+  });
+
+  it('rotates the first caller and deals fresh boards in the rematch', async () => {
+    const { room, sessionId, tracked } = await finishedGame(2);
+    const [a, b] = tracked as [Tracked, Tracked];
+    const oldBoard = a.state.last()!.private!.board;
+    await vote(a, room.id);
+    const started = (await vote(b, room.id)).body as { sessionId: string };
+    for (const t of tracked) {
+      await t.started.next((e) => e.sessionId === started.sessionId);
+      await emitOk(t.player.socket, 'session:subscribe', { sessionId: started.sessionId });
+    }
+    const setup = await a.state.next((s) => s.sessionId === started.sessionId);
+    expect(setup.private!.board).not.toEqual(oldBoard);
+    await emitOk(a.player.socket, 'bingo:game:start', { sessionId: started.sessionId, requestId: requestId() });
+    const playing = await a.state.next((s) => s.sessionId === started.sessionId && s.public.phase === 'PLAYING');
+    // Match 1 began with the host's seat; the rematch begins with the next seat.
+    expect(playing.public.currentPlayerId).toBe(b.player.id);
+    expect(sessionId).not.toBe(started.sessionId);
+  });
+
+  it('sends everyone back to the lobby when a member declines', async () => {
+    const { room, tracked } = await finishedGame(2);
+    const [a, b] = tracked as [Tracked, Tracked];
+    const declined = new EventRecorder(a.player.socket, 'room:rematch:declined');
+    expect((await vote(a, room.id)).body.status).toBe('waiting');
+    const res = await b.player.api.post<{ members: { isReady: boolean }[] }>(`/api/rooms/${room.id}/rematch/decline`);
+    expect(res.status).toBe(200);
+    expect(res.body.members.every((m) => !m.isReady)).toBe(true);
+    expect(await declined.next()).toEqual({ roomId: room.id, userId: b.player.id });
+    // The next vote starts a fresh tally.
+    expect((await vote(b, room.id)).body.status).toBe('waiting');
+  });
+
+  it('waits while a member has not voted, and a cancelled vote counts as not voted', async () => {
+    const { room, tracked } = await finishedGame(2);
+    const [a, b] = tracked as [Tracked, Tracked];
+    expect((await vote(a, room.id)).body.status).toBe('waiting');
+    expect((await a.player.api.post(`/api/rooms/${room.id}/ready`, { ready: false })).status).toBe(200);
+    expect((await vote(b, room.id)).body.status).toBe('waiting');
+    expect(await prisma.gameSession.count({ where: { roomId: room.id } })).toBe(1);
   });
 });

@@ -44,7 +44,7 @@ function finish(state: BingoState, winnerIds: string[], reason: BingoState['fini
 }
 
 function startPlaying(state: BingoState, auto: boolean, now: number): Transition {
-  const turnIndex = firstActiveIndexFrom(state.players, 0);
+  const turnIndex = firstActiveIndexFrom(state.players, state.turnIndex);
   const next: BingoState = {
     ...state,
     phase: 'PLAYING',
@@ -120,7 +120,7 @@ export const bingoEngine: GameEngine<
   BingoPrivateState,
   BingoPlayerState
 > = {
-  initialize({ hostId, players, config }, ctx) {
+  initialize({ hostId, players, config, matchNumber }, ctx) {
     if (players.length < 2) throw new Error('Bingo needs at least 2 players');
     const ordered = [...players].sort((a, b) => a.seat - b.seat);
     return {
@@ -137,7 +137,8 @@ export const bingoEngine: GameEngine<
         shuffleCount: 0,
         consecutiveTimeouts: 0,
       })),
-      turnIndex: 0,
+      // Who calls first rotates with every rematch in the room.
+      turnIndex: (Math.max(1, matchNumber) - 1) % ordered.length,
       calls: [],
       phaseDeadlineAt: ctx.now + config.setupTimeLimitSeconds * 1000,
       startedPlayingAt: null,

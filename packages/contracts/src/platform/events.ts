@@ -30,6 +30,8 @@ export const PlatformEvents = {
     unsubscribe: 'room:unsubscribe',
     updated: 'room:updated',
     kicked: 'room:kicked',
+    /** A member declined the rematch: everyone goes back to the room lobby. */
+    rematchDeclined: 'room:rematch:declined',
   },
   session: {
     subscribe: 'session:subscribe',

@@ -13,6 +13,7 @@ import type {
   LeaderboardDto,
   NotificationListDto,
   ProfileDto,
+  RematchResultDto,
   RoomDto,
   RoomListItemDto,
   SessionDto,
@@ -65,6 +66,8 @@ export const api = {
     settings: (id: string, input: UpdateRoomSettingsInput) => http.patch<RoomDto>(`/api/rooms/${id}/settings`, input),
     kick: (id: string, userId: string) => http.post<RoomDto>(`/api/rooms/${id}/kick`, { userId }),
     start: (id: string) => http.post<{ sessionId: string }>(`/api/rooms/${id}/start`),
+    rematch: (id: string) => http.post<RematchResultDto>(`/api/rooms/${id}/rematch`),
+    declineRematch: (id: string) => http.post<RoomDto>(`/api/rooms/${id}/rematch/decline`),
     messages: (id: string) => http.get<ChatMessageDto[]>(`/api/chat/rooms/${id}/messages`),
   },
   sessions: {

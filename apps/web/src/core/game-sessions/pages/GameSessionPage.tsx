@@ -13,6 +13,7 @@ import { useCurrentUser } from '../../auth/auth.store';
 import { ChatPanel } from '../../chat/components/ChatPanel';
 import { useGameModule } from '../game-modules';
 import { useCallRoom } from '../../calls/use-call-room';
+import { RematchControl } from '../../rooms/components/RematchControl';
 
 /**
  * Platform shell of every game: loads the session, subscribes the session and
@@ -78,6 +79,11 @@ export function GameSessionPage() {
         chat={<ChatPanel roomId={session.data.roomId} />}
         leave={leave}
         backToRoom={backToRoom}
+        rematch={
+          isPlayer && session.data.status !== 'ACTIVE' ? (
+            <RematchControl roomId={session.data.roomId} sessionId={session.data.id} />
+          ) : null
+        }
       />
     </Suspense>
   );

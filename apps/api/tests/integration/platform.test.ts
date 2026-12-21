@@ -178,6 +178,30 @@ describe('matchmaking', () => {
   });
 });
 
+describe('player search', () => {
+  it('ranks the closest usernames first and tolerates typos', async () => {
+    const [me, alice, malice, alicia, bob] = await Promise.all(
+      ['searcher_1', 'alice_x', 'malice', 'alicia', 'bob'].map((name) => createPlayer(server, name)),
+    );
+    players = [me!, alice!, malice!, alicia!, bob!];
+    const search = async (q: string) =>
+      (await me!.api.get<{ username: string }[]>(`/api/users/search?q=${encodeURIComponent(q)}`)).body.map((u) => u.username);
+
+    // Prefix, then contains, then the closest typo match.
+    expect(await search('alice')).toEqual(['alice_x', 'malice', 'alicia']);
+    expect((await search('BOB'))[0]).toBe('bob');
+    // Typos: transposed letters and a wrong letter still find the player.
+    expect(await search('alcie')).toContain('alice_x');
+    expect(await search('bab')).toContain('bob');
+    // Short queries need an exact substring; the searcher never finds themselves.
+    expect(await search('zz')).toEqual([]);
+    expect(await search('searcher')).toEqual([]);
+    // LIKE wildcards in the query are plain text.
+    expect(await search('%')).toEqual([]);
+    expect(await search('_')).toEqual(['alice_x']);
+  });
+});
+
 describe('catalog and profiles', () => {
   it('lists registered games and exposes profiles', async () => {
     const [a] = (players = [await createPlayer(server)]) as [TestPlayer];

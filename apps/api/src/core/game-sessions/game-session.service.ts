@@ -65,7 +65,12 @@ export class GameSessionService {
   private readonly timers = new KeyedTimerScheduler();
 
   /** Starts a session for every member of a lobby. `requestedBy` null = system (matchmaking). */
-  async start(roomId: string, requestedBy: string | null): Promise<{ sessionId: string }> {
+  /**
+   * Starts a session for every room member. `requestedBy` is the host (null for
+   * platform starts such as matchmaking); `everyoneReady` also requires the host
+   * to be ready, as a rematch vote does.
+   */
+  async start(roomId: string, requestedBy: string | null, options: { everyoneReady?: boolean } = {}): Promise<{ sessionId: string }> {
     const started = await withTransaction(async (tx) => {
       const rows = await tx.$queryRaw<LockedRoom[]>`
         SELECT "id", "gameId", "hostId", "status"::text AS "status", "maxPlayers", "config"
@@ -92,7 +97,8 @@ export class GameSessionService {
       if (members.length > Math.min(definition.maxPlayers, room.maxPlayers)) {
         throw Errors.unprocessable(ErrorCodes.ROOM_FULL, 'Too many players for this game');
       }
-      if (requestedBy && members.some((m) => m.userId !== room.hostId && !m.isReady)) {
+      const needsReady = (m: { userId: string }) => options.everyoneReady || (requestedBy !== null && m.userId !== room.hostId);
+      if (members.some((m) => needsReady(m) && !m.isReady)) {
         throw Errors.unprocessable(ErrorCodes.PLAYERS_NOT_READY, 'Every player must be ready');
       }
 
@@ -106,6 +112,7 @@ export class GameSessionService {
       }
 
       const config = parseGameConfig(definition, room.config);
+      const matchNumber = (await tx.gameSession.count({ where: { roomId } })) + 1;
       const session = await tx.gameSession.create({
         data: {
           roomId,
@@ -124,6 +131,7 @@ export class GameSessionService {
           hostId: room.hostId,
           players: members.map((m, seat) => ({ id: m.userId, seat, displayName: m.user.displayName })),
           config,
+          matchNumber,
         },
         ctx,
       );

@@ -4,7 +4,8 @@ import { prisma } from '../../infrastructure/database/prisma';
 import { Errors } from '../../shared/errors/app-error';
 import { validate } from '../../shared/validation/validate';
 import { currentUser, requireAuth } from '../auth/auth.middleware';
-import { toCurrentUser, toUserSummary, userSummarySelect } from './user.mapper';
+import { toCurrentUser } from './user.mapper';
+import { searchUsers } from './user-search';
 
 export function userRoutes(): Router {
   const router = Router();
@@ -18,19 +19,7 @@ export function userRoutes(): Router {
 
   router.get('/search', async (req, res) => {
     const { q } = validate(UserSearchSchema, req.query);
-    const users = await prisma.user.findMany({
-      where: {
-        id: { not: currentUser(req).id },
-        OR: [
-          { username: { startsWith: q.toLowerCase() } },
-          { displayName: { contains: q, mode: 'insensitive' } },
-        ],
-      },
-      select: userSummarySelect,
-      orderBy: { username: 'asc' },
-      take: 10,
-    });
-    res.json(users.map(toUserSummary));
+    res.json(await searchUsers(currentUser(req).id, q));
   });
 
   return router;

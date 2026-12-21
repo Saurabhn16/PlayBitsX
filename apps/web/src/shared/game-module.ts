@@ -13,8 +13,10 @@ export interface GameSessionViewProps {
   chat: ReactNode;
   /** Forfeits and leaves the session (platform handles navigation). */
   leave(): Promise<void>;
-  /** Goes back to the room lobby, e.g. for a rematch. */
+  /** Goes back to the room lobby. */
   backToRoom(): void;
+  /** Platform rematch vote for a finished session; null while playing or when unavailable. */
+  rematch: ReactNode;
 }
 
 export interface GameConfigFieldsProps {

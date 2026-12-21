@@ -1,18 +1,17 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect } from 'react';
 import { Link } from 'react-router';
 import { errorMessage } from '../../../infrastructure/api/http-client';
 import { toast } from '../../../shared/components/toast';
-import { Avatar, Badge, Button, Card, EmptyState, Input } from '../../../shared/components/ui';
+import { Avatar, Badge, Button, Card, EmptyState } from '../../../shared/components/ui';
 import { routes } from '../../../shared/constants/routes';
 import { api } from '../../api';
 import { useFriendsStore } from '../friends.store';
+import { FriendSearch } from './FriendSearch';
 
 const presenceLabel = { online: 'Online', in_game: 'In a game', offline: 'Offline' } as const;
 
 export function FriendsPanel() {
   const { friends, incoming, outgoing, loaded, load } = useFriendsStore();
-  const [username, setUsername] = useState('');
-  const [busy, setBusy] = useState(false);
 
   useEffect(() => {
     if (!loaded) void load().catch(() => undefined);
@@ -28,25 +27,11 @@ export function FriendsPanel() {
     }
   }
 
-  async function add(e: FormEvent) {
-    e.preventDefault();
-    if (!username.trim()) return;
-    setBusy(true);
-    await run(() => api.friends.request(username.trim()), 'Friend request sent');
-    setUsername('');
-    setBusy(false);
-  }
-
   const sorted = [...friends].sort((a, b) => Number(b.presence !== 'offline') - Number(a.presence !== 'offline'));
 
   return (
     <Card title="Friends" action={<Badge>{friends.filter((f) => f.presence !== 'offline').length} online</Badge>}>
-      <form onSubmit={add} className="mb-4 flex gap-2">
-        <Input placeholder="Add by username" value={username} onChange={(e) => setUsername(e.target.value)} />
-        <Button type="submit" size="sm" busy={busy}>
-          Add
-        </Button>
-      </form>
+      <FriendSearch />
 
       {incoming.length > 0 && (
         <div className="mb-4 space-y-2">

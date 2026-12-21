@@ -105,6 +105,14 @@ export interface SessionPlayerDto {
   user: UserSummary;
   seat: number;
   status: 'ACTIVE' | 'LEFT';
+  /** Has at least one open connection; kept live by `session:player:connection`. */
+  connected: boolean;
+}
+
+export interface SessionPlayerConnectionPayload {
+  sessionId: string;
+  userId: string;
+  connected: boolean;
 }
 
 export interface SessionDto {
@@ -260,7 +268,16 @@ export interface PlayerGameStatsDto {
   winRate: number;
   currentWinStreak: number;
   bestWinStreak: number;
+  /** Highest score in a single match (Bingo: most lines). */
+  bestScore: number;
   lastPlayedAt: string | null;
+}
+
+/** Matches two players finished together, across all games; shared wins count for both. */
+export interface HeadToHeadDto {
+  matches: number;
+  viewerWins: number;
+  theirWins: number;
 }
 
 export interface ProfileDto {
@@ -270,6 +287,10 @@ export interface ProfileDto {
   presence: PresenceStatus;
   stats: PlayerGameStatsDto[];
   recentMatches: HistoryEntryDto[];
+  /** Most frequent opponent; on your own profile only. */
+  favouriteOpponent: { user: UserSummary; matches: number } | null;
+  /** Your record against this player; on other players' profiles only. */
+  headToHead: HeadToHeadDto | null;
 }
 
 export interface LeaderboardEntryDto {

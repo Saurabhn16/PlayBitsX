@@ -16,6 +16,7 @@ export function toStatsDto(s: PlayerGameStats): PlayerGameStatsDto {
     winRate: winRate(s.wins, s.gamesPlayed),
     currentWinStreak: s.currentWinStreak,
     bestWinStreak: s.bestWinStreak,
+    bestScore: s.bestScore,
     lastPlayedAt: s.lastPlayedAt?.toISOString() ?? null,
   };
 }

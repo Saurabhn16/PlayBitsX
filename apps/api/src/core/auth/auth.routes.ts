@@ -18,14 +18,22 @@ function setRefreshCookie(res: Response, token: AuthResult['refreshToken']): voi
   });
 }
 
+/**
+ * Login attempts count per client IP *and* account name. Behind the Vercel
+ * rewrite many players share a few proxy IPs, so an IP-only key would let
+ * them block each other; adding the name still caps guesses per account.
+ */
+export function loginRateKey(ip: string | undefined, body: unknown): string {
+  const identifier = (body as { identifier?: unknown } | undefined)?.identifier;
+  const account = typeof identifier === 'string' ? identifier.trim().toLowerCase().slice(0, 64) : '';
+  return `${ip ?? 'unknown'}|${account}`;
+}
+
 export function authRoutes(): Router {
   const router = Router();
-  const limiter = rateLimit({
-    windowMs: 60_000,
-    limit: env.NODE_ENV === 'test' ? 1000 : 20,
-    standardHeaders: 'draft-7',
-    legacyHeaders: false,
-  });
+  const limits = { windowMs: 60_000, limit: env.NODE_ENV === 'test' ? 1000 : 20, standardHeaders: 'draft-7', legacyHeaders: false } as const;
+  const limiter = rateLimit(limits);
+  const loginLimiter = rateLimit({ ...limits, keyGenerator: (req) => loginRateKey(req.ip, req.body) });
 
   router.post('/register', limiter, async (req, res) => {
     const result = await authService.register(validate(RegisterSchema, req.body));
@@ -33,7 +41,7 @@ export function authRoutes(): Router {
     res.status(201).json(result.response);
   });
 
-  router.post('/login', limiter, async (req, res) => {
+  router.post('/login', loginLimiter, async (req, res) => {
     const result = await authService.login(validate(LoginSchema, req.body));
     setRefreshCookie(res, result.refreshToken);
     res.json(result.response);

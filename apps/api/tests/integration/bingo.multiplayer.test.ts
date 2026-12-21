@@ -1,4 +1,11 @@
-import type { RematchResultDto, SessionEndedPayload, SessionStartedPayload } from '@bitlobby/contracts';
+import type {
+  ProfileDto,
+  RematchResultDto,
+  SessionDto,
+  SessionEndedPayload,
+  SessionPlayerConnectionPayload,
+  SessionStartedPayload,
+} from '@bitlobby/contracts';
 import type {
   BingoGameResultEvent,
   BingoLineCompletedEvent,
@@ -9,6 +16,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from
 import type { RunningServer } from '../../src/server';
 import {
   closeAll,
+  connectSocket,
   createPlayer,
   emitAck,
   emitOk,
@@ -347,5 +355,49 @@ describe('rematch', () => {
     expect((await a.player.api.post(`/api/rooms/${room.id}/ready`, { ready: false })).status).toBe(200);
     expect((await vote(b, room.id)).body.status).toBe('waiting');
     expect(await prisma.gameSession.count({ where: { roomId: room.id } })).toBe(1);
+  });
+});
+
+describe('live connection status and player stats', () => {
+  it('tells the other players when someone disconnects and comes back', async () => {
+    const { sessionId, tracked } = await startSession(2);
+    const [a, b] = tracked as [Tracked, Tracked];
+    const connection = new EventRecorder<SessionPlayerConnectionPayload>(a.player.socket, 'session:player:connection');
+    const connectedOf = async () =>
+      Object.fromEntries((await a.player.api.get<SessionDto>(`/api/sessions/${sessionId}`)).body.players.map((p) => [p.user.id, p.connected]));
+    expect(await connectedOf()).toEqual({ [a.player.id]: true, [b.player.id]: true });
+
+    b.player.socket.disconnect();
+    expect(await connection.next((e) => !e.connected)).toEqual({ sessionId, userId: b.player.id, connected: false });
+    expect((await connectedOf())[b.player.id]).toBe(false);
+
+    const back = await connectSocket(server.url, b.player.auth.accessToken);
+    b.player.socket = back;
+    expect(await connection.next((e) => e.connected)).toEqual({ sessionId, userId: b.player.id, connected: true });
+    expect((await connectedOf())[b.player.id]).toBe(true);
+  });
+
+  it('records the best score, favourite opponent and head-to-head after a match', async () => {
+    const { sessionId, tracked } = await startSession(2);
+    const [a, b] = tracked as [Tracked, Tracked];
+    await emitOk(a.player.socket, 'bingo:game:start', { sessionId, requestId: requestId() });
+    await a.state.next((s) => s.public.phase === 'PLAYING');
+    await playToCompletion(sessionId, tracked);
+    await a.ended.next((e) => e.sessionId === sessionId);
+    const results = await prisma.gameResult.findMany({ where: { sessionId } });
+    const resultOf = (id: string) => results.find((r) => r.userId === id)!;
+
+    const own = (await a.player.api.get<ProfileDto>(`/api/profiles/${a.player.username}`)).body;
+    expect(own.stats[0]).toMatchObject({ gameId: 'bingo', gamesPlayed: 1, bestScore: resultOf(a.player.id).score });
+    expect(own.favouriteOpponent).toMatchObject({ user: { id: b.player.id }, matches: 1 });
+    expect(own.headToHead).toBeNull();
+
+    const other = (await a.player.api.get<ProfileDto>(`/api/profiles/${b.player.username}`)).body;
+    expect(other.favouriteOpponent).toBeNull();
+    expect(other.headToHead).toEqual({
+      matches: 1,
+      viewerWins: resultOf(a.player.id).outcome === 'WIN' ? 1 : 0,
+      theirWins: resultOf(b.player.id).outcome === 'WIN' ? 1 : 0,
+    });
   });
 });

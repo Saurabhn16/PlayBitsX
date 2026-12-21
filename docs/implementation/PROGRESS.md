@@ -23,6 +23,8 @@
   - **Floating call panel:** expanded, compact, minimized and fullscreen modes; drag, resize, corner docking and reset; per-player 0–200% volume, local mute and mute-all; output device; screen share.
   - **Connection handling:** reconnect and auto-rejoin, rejoin after a page refresh, duplicate-tab handling, permission errors.
 - **Rematch:** Accept/Decline vote on the result screen; starts the next match automatically when everyone accepts, rotates the first caller, deals fresh boards; a decline returns everyone to the lobby.
+- **Live scoreboard:** ranked positions, B-I-N-G-O progress, rows/columns/diagonals, current caller, first caller in setup, offline players, numbers called.
+- **Results and stats:** match duration and numbers called on the result screen, the player's updated record, best score ("Most lines"), favourite opponent and head-to-head on profiles.
 - **Friend search:** search-as-you-type with typo-tolerant ranking; Add, Accept, Requested and Friends states in the results.
 - **Tests:** engine/board/module/registry unit tests, API and web architecture tests, multiplayer/concurrency/platform integration tests, web store and utility tests.
 - **Delivery:** Dockerfiles (api runs `migrate deploy` then starts; web is nginx with an API proxy), compose profiles, CI workflow, PowerShell scripts.

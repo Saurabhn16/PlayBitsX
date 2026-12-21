@@ -15,6 +15,7 @@ export const bingoClientModule: ClientGameModule = {
     'Each full row, column or diagonal earns a letter. First to B-I-N-G-O wins.',
     'Run out of time and a random number is called for you.',
   ],
+  scoreLabel: 'Most lines',
   SessionView: BingoSessionView,
   ConfigFields: BingoConfigFields,
   HistoryView: BingoHistoryView,

@@ -1,7 +1,8 @@
-import type {
-  BingoConfig,
-  BingoPrivateState,
-  BingoPublicState,
+import {
+  countLinesByKind,
+  type BingoConfig,
+  type BingoPrivateState,
+  type BingoPublicState,
 } from '@bitlobby/contracts/games/bingo';
 import type { GameContext, GameEngine, GameResults, GameTransition } from '@bitlobby/game-sdk';
 import { generateBoard, reshuffleBoard } from './board/board';
@@ -209,12 +210,16 @@ export const bingoEngine: GameEngine<
         seat: p.seat,
         status: p.status,
         completedLines: p.completedLines.length,
+        lines: countLinesByKind(p.completedLines),
       })),
       currentPlayerId: currentPlayer(state)?.id ?? null,
+      startingPlayerId: state.phase === 'SETUP' ? (state.players[firstActiveIndexFrom(state.players, state.turnIndex)]?.id ?? null) : null,
       calls: state.calls.map((c, i) => ({ sequence: i + 1, number: c.number, calledBy: c.calledBy, auto: c.auto })),
       phaseDeadlineAt: state.phaseDeadlineAt,
       winnerIds: state.winnerIds,
       finishReason: state.finishReason,
+      startedPlayingAt: state.startedPlayingAt,
+      finishedAt: state.finishedAt,
       revealedBoards:
         state.phase === 'FINISHED' ? Object.fromEntries(state.players.map((p) => [p.id, [...p.board]])) : null,
     };

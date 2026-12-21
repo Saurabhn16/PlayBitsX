@@ -8,12 +8,18 @@ import { historyService } from '../history/history.service';
 import { toStatsDto } from '../leaderboards/stats.mapper';
 import { presenceService } from '../presence/presence.service';
 import { toCurrentUser, toUserSummary } from '../users/user.mapper';
+import { favouriteOpponent, headToHead } from './profile-insights';
 
 async function getProfile(username: string, viewerId: string): Promise<ProfileDto> {
   const user = await prisma.user.findUnique({ where: { username: username.toLowerCase() }, include: { stats: true } });
   if (!user) throw Errors.notFound('Player');
-  // Match history is visible on your own profile only.
-  const recentMatches = user.id === viewerId ? await historyService.list(user.id, { limit: 10 }) : [];
+  // Match history and the favourite opponent are visible on your own profile only.
+  const own = user.id === viewerId;
+  const [recentMatches, favourite, versus] = await Promise.all([
+    own ? historyService.list(user.id, { limit: 10 }) : [],
+    own ? favouriteOpponent(user.id) : null,
+    own ? null : headToHead(viewerId, user.id),
+  ]);
   return {
     user: toUserSummary(user),
     bio: user.bio,
@@ -21,6 +27,8 @@ async function getProfile(username: string, viewerId: string): Promise<ProfileDt
     presence: presenceService.statusOf(user.id),
     stats: user.stats.map(toStatsDto),
     recentMatches,
+    favouriteOpponent: favourite,
+    headToHead: versus,
   };
 }
 

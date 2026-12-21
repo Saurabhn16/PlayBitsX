@@ -2,15 +2,19 @@ import type { UserSummary } from '@bitlobby/contracts';
 import { prisma } from '../../infrastructure/database/prisma';
 import { toUserSummary, userSummarySelect } from './user.mapper';
 
-/** Typos tolerated against the start of a username, by query length. */
+/**
+ * Edit cost tolerated against the start of a username, by query length.
+ * A missing or extra letter costs 1 and a wrong letter 2, so swapped letters
+ * ("bne" for "ben", cost 2) rank above two wrong letters ("ana", cost 4).
+ */
 function allowedTypos(length: number): number {
-  return length <= 2 ? 0 : length <= 4 ? 1 : 2;
+  return length <= 2 ? 0 : length <= 4 ? 2 : 4;
 }
 
 /**
  * The players closest to `query`, best first: the exact username, usernames
  * starting with it, usernames containing it, the fewest typos against the
- * start of the username (levenshtein), then display names containing it.
+ * start of the username (weighted levenshtein), then display names containing it.
  */
 export async function searchUsers(viewerId: string, query: string, limit = 10): Promise<UserSummary[]> {
   const q = query.trim().toLowerCase();
@@ -20,7 +24,7 @@ export async function searchUsers(viewerId: string, query: string, limit = 10): 
       SELECT "id",
              lower("username") AS u,
              lower("displayName") AS d,
-             levenshtein(left(lower("username"), ${q.length}::int), ${q}) AS typos
+             levenshtein(left(lower("username"), ${q.length}::int), ${q}, 1, 1, 2) AS typos
       FROM "User"
       WHERE "id" <> ${viewerId}
     ) c

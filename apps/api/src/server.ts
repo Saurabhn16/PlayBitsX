@@ -8,6 +8,7 @@ import { verifyAccessToken } from './core/auth/token.service';
 import { chatSocketModule } from './core/chat/chat.socket';
 import { registerFriendsSubscribers } from './core/friends/friends.service';
 import { gameRegistry } from './core/game-registry/game-registry';
+import { registerSessionConnectionSubscribers } from './core/game-sessions/game-session.connection';
 import { gameSessionService } from './core/game-sessions/game-session.service';
 import { gameSessionSocketModule } from './core/game-sessions/game-session.socket';
 import { invitationsService } from './core/invitations/invitations.service';
@@ -36,6 +37,7 @@ export function bootstrapPlatform(): void {
   registerRoomSubscribers();
   registerNotificationSubscribers();
   registerCallSubscribers();
+  registerSessionConnectionSubscribers();
 }
 
 export interface RunningServer {

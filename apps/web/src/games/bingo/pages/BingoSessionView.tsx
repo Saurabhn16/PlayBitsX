@@ -16,7 +16,7 @@ import { bingoSocket } from '../services/bingo.socket';
 import { useBingoStore } from '../stores/bingo.store';
 import { bestCalls, calledNumbers, completedLines } from '../utilities/lines';
 
-export function BingoSessionView({ session, me, chat, leave, backToRoom, rematch }: GameSessionViewProps) {
+export function BingoSessionView({ session, me, chat, leave, backToRoom, rematch, playerStats }: GameSessionViewProps) {
   useBingoSession(session);
   const { sync, lastCall, feed } = useBingoStore();
   const connected = useSocketStore((s) => s.connected);
@@ -62,6 +62,11 @@ export function BingoSessionView({ session, me, chat, leave, backToRoom, rematch
               {state.phase === 'PLAYING' && (myTurn ? 'Your turn — call a number' : `${current?.displayName ?? '…'} is calling`)}
               {state.phase === 'FINISHED' && 'Game over'}
             </h1>
+            {state.phase === 'SETUP' && state.startingPlayerId && (
+              <p className="text-xs text-muted" data-testid="first-caller">
+                {state.startingPlayerId === me.id ? 'You call first' : `${users.get(state.startingPlayerId)?.displayName ?? '…'} calls first`}
+              </p>
+            )}
           </div>
           <div className="flex items-center gap-2">
             {!connected && <Badge tone="warn">Reconnecting…</Badge>}
@@ -94,6 +99,7 @@ export function BingoSessionView({ session, me, chat, leave, backToRoom, rematch
         </div>
 
         {state.phase === 'FINISHED' && <ResultBanner state={state} meId={me.id} users={users} backToRoom={backToRoom} rematch={rematch} />}
+        {state.phase === 'FINISHED' && playerStats}
 
         <Card className="flex flex-col items-center gap-4 sm:gap-5">
           {board ? (
@@ -208,6 +214,10 @@ function ResultBanner({
           <p className="text-sm text-muted">
             {state.finishReason === 'LAST_PLAYER_STANDING' ? 'Everyone else left the game.' : `First to ${state.config.winningLines} lines.`}
           </p>
+          <p className="mt-1 text-xs text-muted" data-testid="match-summary">
+            {matchDuration(state) && <>Lasted {matchDuration(state)} · </>}
+            {state.calls.length} numbers called
+          </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           {rematch}
@@ -232,4 +242,11 @@ function ResultBanner({
       </ol>
     </div>
   );
+}
+
+/** Calling time from the first call phase to the end, as m:ss. */
+function matchDuration(state: BingoPublicState): string | null {
+  if (!state.startedPlayingAt || !state.finishedAt) return null;
+  const seconds = Math.max(0, Math.round((state.finishedAt - state.startedPlayingAt) / 1000));
+  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
 }

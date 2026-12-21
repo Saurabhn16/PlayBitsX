@@ -1,6 +1,6 @@
-import { Suspense, useCallback } from 'react';
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
-import { PlatformEvents, type SessionEndedPayload } from '@bitlobby/contracts';
+import { PlatformEvents, type SessionEndedPayload, type SessionPlayerConnectionPayload } from '@bitlobby/contracts';
 import { errorMessage } from '../../../infrastructure/api/http-client';
 import { emitCommand } from '../../../infrastructure/socket/socket-client';
 import { useOnConnect, useSocketEvent } from '../../../infrastructure/socket/use-socket-event';
@@ -14,6 +14,7 @@ import { ChatPanel } from '../../chat/components/ChatPanel';
 import { useGameModule } from '../game-modules';
 import { useCallRoom } from '../../calls/use-call-room';
 import { RematchControl } from '../../rooms/components/RematchControl';
+import { PlayerRecord } from '../components/PlayerRecord';
 
 /**
  * Platform shell of every game: loads the session, subscribes the session and
@@ -28,6 +29,28 @@ export function GameSessionPage() {
   const roomId = session.data?.roomId;
   const isPlayer = Boolean(session.data?.players.some((p) => p.user.id === me.id));
   useCallRoom(isPlayer ? roomId : undefined);
+
+  // Players' connections, kept live from presence; refreshed after our own reconnect.
+  const [connection, setConnection] = useState<Record<string, boolean>>({});
+  const connects = useRef(0);
+  useOnConnect(() => {
+    if (connects.current++ > 0) {
+      setConnection({});
+      void session.reload();
+    }
+  });
+  useEffect(() => setConnection({}), [sessionId]);
+  useSocketEvent<SessionPlayerConnectionPayload>(PlatformEvents.session.playerConnection, (e) => {
+    if (e.sessionId === sessionId) setConnection((c) => ({ ...c, [e.userId]: e.connected }));
+  });
+  const liveSession = useMemo(
+    () =>
+      session.data && {
+        ...session.data,
+        players: session.data.players.map((p) => ({ ...p, connected: connection[p.user.id] ?? p.connected })),
+      },
+    [session.data, connection],
+  );
 
   useOnConnect(() => {
     if (!roomId) return;
@@ -57,7 +80,7 @@ export function GameSessionPage() {
   }, [roomId, navigate]);
 
   if (session.loading && !session.data) return <PageSpinner />;
-  if (session.error || !session.data) {
+  if (session.error || !session.data || !liveSession) {
     return (
       <Card>
         <p className="text-sm text-rose-300">{session.error?.message ?? 'Game not found'}</p>
@@ -74,7 +97,7 @@ export function GameSessionPage() {
     <Suspense fallback={<PageSpinner />}>
       <SessionView
         key={session.data.id}
-        session={session.data}
+        session={liveSession}
         me={me}
         chat={<ChatPanel roomId={session.data.roomId} />}
         leave={leave}
@@ -83,6 +106,9 @@ export function GameSessionPage() {
           isPlayer && session.data.status !== 'ACTIVE' ? (
             <RematchControl roomId={session.data.roomId} sessionId={session.data.id} />
           ) : null
+        }
+        playerStats={
+          isPlayer && session.data.status !== 'ACTIVE' ? <PlayerRecord gameId={session.data.gameId} sessionId={session.data.id} /> : null
         }
       />
     </Suspense>

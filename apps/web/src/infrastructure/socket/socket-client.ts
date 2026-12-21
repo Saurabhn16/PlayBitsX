@@ -58,3 +58,8 @@ export async function emitCommand<T>(event: string, payload: unknown = {}): Prom
   if (!ack.ok) throw ApiError.from(0, ack.error);
   return ack.data;
 }
+
+/** Sends an event without waiting for a reply (e.g. relayed canvas strokes). Dropped while offline. */
+export function emitEvent(event: string, payload: unknown): void {
+  getSocket()?.emit(event, payload);
+}

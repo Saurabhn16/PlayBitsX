@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import type { RoomDto } from '@bitlobby/contracts';
 import { errorMessage } from '../../../infrastructure/api/http-client';
@@ -43,6 +43,10 @@ export function RoomLobbyPage() {
       live = false;
     };
   }, [activeSessionId, me.id, navigate]);
+
+  // Settings show the host's change at once, until the latest save comes back.
+  const [configDraft, setConfigDraft] = useState<{ value: Record<string, unknown>; seq: number } | null>(null);
+  const draftSeq = useRef(0);
 
   async function run(key: string, action: () => Promise<RoomDto | unknown>) {
     setBusy(key);
@@ -202,9 +206,13 @@ export function RoomLobbyPage() {
           {ConfigFields && (
             <div className={cn('mt-4 border-t border-line pt-4')}>
               <ConfigFields
-                value={room.config}
+                value={configDraft?.value ?? room.config}
                 disabled={!isHost || !inLobby}
-                onChange={(config) => run('config', () => api.rooms.settings(room.id, { config }))}
+                onChange={(config) => {
+                  const seq = ++draftSeq.current;
+                  setConfigDraft({ value: config, seq });
+                  void run('config', () => api.rooms.settings(room.id, { config })).finally(() => setConfigDraft((d) => (d?.seq === seq ? null : d)));
+                }}
               />
             </div>
           )}

@@ -52,7 +52,14 @@ unit-testable and replayable.
 `GameDefinition` (`defineGame`) adds: `id`, `displayName`, `minPlayers`,
 `maxPlayers`, `configuration` (zod schema + defaults), `supportedFeatures`,
 `events` (namespaced inbound/outbound bindings + `stateEvent`) and `persistence`
-(`GameStateRepository` load/save). `GameRegistry.register()` rejects bad ids,
+(`GameStateRepository` load/save), and optionally `relay`: high-rate events from one
+player to the others that are not game actions (Draw & Guess strokes). For each relay
+event the game gives a parser, an `authorize(state, playerId)` check and a buffer
+operation (`append`, `undo`, `clear`); `bufferKey(state)` names the buffer (a new key
+starts a new one) and `archive(key, messages)` returns a system action that saves the
+closed buffer. The platform does the rest: per-socket rate limit and size cap,
+forwarding to the session channel, the in-memory buffer and `session:relay:sync`.
+`GameRegistry.register()` rejects bad ids,
 reserved/foreign event namespaces, duplicate ids, invalid player bounds and
 configs whose defaults do not parse.
 
@@ -91,6 +98,10 @@ them; the platform sees state only through `GameStateRepository`.
 | Owner | Events |
 |---|---|
 | Platform | `presence:*`, `friend:*`, `notification:*`, `matchmaking:*`, `invitation:*`, `room:*`, `session:*`, `chat:*`, `call:*` |
+| Connect Square | `squares:line:draw` (client → server); `squares:line:drawn`, `squares:game:state`, `squares:game:result` |
+| Ludo | `ludo:dice:roll`, `ludo:token:move`; `ludo:dice:rolled`, `ludo:move:made`, `ludo:game:state`, `ludo:game:result` |
+| Chess | `chess:piece:move`, `chess:game:resign`, `chess:draw:offer`, `chess:draw:respond`, `chess:takeback:request`, `chess:takeback:respond`; `chess:move:made`, `chess:game:state`, `chess:game:result` |
+| Draw & Guess | `draw:word:choose`, `draw:guess:send`; relay `draw:canvas:stroke`, `draw:canvas:fill`, `draw:canvas:undo`, `draw:canvas:clear`; `draw:feed:message`, `draw:turn:ended`, `draw:game:state`, `draw:game:result` |
 | Bingo | `bingo:board:shuffle`, `bingo:game:start`, `bingo:number:call` (client → server); `bingo:number:called`, `bingo:line:completed`, `bingo:game:state`, `bingo:game:result` (server → client) |
 
 Channels: `user:<id>`, `room:<id>`, `session:<id>`. The socket layer registers

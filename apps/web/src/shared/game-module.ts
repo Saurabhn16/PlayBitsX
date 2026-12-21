@@ -68,7 +68,8 @@ export interface ClientGameModule {
   /** Small square artwork for the game catalog, drawn in `currentColor` (the accent). */
   Emblem?: ComponentType<{ size: number }>;
   /** Label for a player's best single-match score on platform pages, e.g. "Most lines". */
-  scoreLabel?: string;
+  /** Label of the best-score stat; null when the game has no meaningful score (chess). */
+  scoreLabel?: string | null;
   /** The whole in-game experience for a running or finished session. */
   SessionView: ComponentType<GameSessionViewProps>;
   /** Room-lobby settings editor for the game's configuration. */

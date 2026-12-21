@@ -1,0 +1,83 @@
+// ════════════════════════════════════════════════════════════════════
+// DRAW & GUESS — game-owned tables. Written and read only by
+// src/games/draw/draw.repository.ts. Strokes are never stored per message:
+// each finished turn keeps one simplified drawing.
+// ════════════════════════════════════════════════════════════════════
+
+enum DrawPhase {
+  CHOOSING
+  DRAWING
+  REVEAL
+  FINISHED
+}
+
+enum DrawPlayerStatus {
+  ACTIVE
+  FORFEITED
+}
+
+/// Session-level Draw & Guess state (one row per session)
+model DrawGame {
+  sessionId      String    @id
+  /// Version of the state shape; engine.restoreState migrates older rows
+  schemaVersion  Int       @default(1)
+  phase          DrawPhase
+  rounds         Int
+  drawSeconds    Int
+  hints          Boolean
+  /// Player ids in drawing order
+  drawOrder      String[]
+  /// 0-based index into rounds × drawOrder
+  turn           Int       @default(0)
+  /// Words offered to the drawer: [{ word, difficulty }]
+  choices        Json      @default("[]")
+  /// The secret word of the current turn
+  word           String?
+  /// Letter positions revealed as hints
+  revealed       Int[]
+  phaseEndsAt    DateTime?
+  drawStartedAt  DateTime?
+  /// Correct guesses this turn: [{ playerId, points, at }]
+  guesses        Json      @default("[]")
+  /// Points won this turn, by player
+  turnPoints     Json      @default("{}")
+  usedWords      String[]
+  lastTurnReason String?
+  startedAt      DateTime
+  finishedAt     DateTime?
+  winnerIds      String[]
+  finishReason   String?
+
+  session GameSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+}
+
+model DrawPlayer {
+  sessionId String
+  userId    String
+  seat      Int
+  status    DrawPlayerStatus @default(ACTIVE)
+  score     Int              @default(0)
+
+  player GamePlayer @relation(fields: [sessionId, userId], references: [sessionId, userId], onDelete: Cascade)
+
+  @@id([sessionId, userId])
+}
+
+/// One row per finished turn, with its simplified drawing
+model DrawTurn {
+  sessionId String
+  turn      Int
+  round     Int
+  drawerId  String
+  word      String
+  /// Points won in the turn, by player
+  points    Json
+  /// { items: [...] }, saved from the relay buffer when the turn ends
+  drawing   Json?
+  reason    String
+  endedAt   DateTime
+
+  session GameSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  @@id([sessionId, turn])
+}

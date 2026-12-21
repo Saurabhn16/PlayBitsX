@@ -62,6 +62,43 @@ export interface GameStateRepository<TState, TTx> {
   save(tx: TTx, sessionId: string, change: StateChange<TState>): Promise<void>;
 }
 
+/** How the platform's buffer for the current canvas applies a relay message. */
+export type RelayBufferOp = 'append' | 'undo' | 'clear';
+
+/** A relayed message as the platform buffers and replays it. */
+export interface RelayMessage {
+  readonly event: string;
+  /** Sender's player id. */
+  readonly from: string;
+  readonly data: unknown;
+  /** Messages with the same group form one unit for `undo` (e.g. one stroke). */
+  readonly group: string | number | null;
+}
+
+export interface RelayBinding<TState> {
+  /** Validates and normalises the payload; throws on bad input. */
+  parse(data: unknown): unknown;
+  /** Whether this player may send it in this state (e.g. only the drawer). */
+  authorize(state: TState, playerId: string): boolean;
+  readonly buffer: RelayBufferOp;
+  /** Group id of an appended message, for `undo`. */
+  group?(data: unknown): string | number | null;
+}
+
+/**
+ * High-frequency messages (e.g. drawing strokes) that skip the action
+ * pipeline: the platform authorizes, rate-limits and broadcasts them, and
+ * buffers the current canvas for players who reconnect. Nothing is saved per
+ * message; when the canvas closes the game gets it back as a system action.
+ */
+export interface GameRelay<TState, TAction> {
+  readonly events: Readonly<Record<string, RelayBinding<TState>>>;
+  /** Identifies the current canvas, or null when nothing may be relayed. A change closes the buffer. */
+  bufferKey(state: TState): string | null;
+  /** Turns a closed buffer into a system action that saves it, or null to drop it. */
+  archive?(key: string, messages: readonly RelayMessage[]): TAction | null;
+}
+
 export interface GameDefinition<
   TConfig = unknown,
   TState = unknown,
@@ -85,6 +122,8 @@ export interface GameDefinition<
   readonly supportedFeatures: GameFeatures;
   readonly events: GameEventBindings<TAction, TEvent, TState>;
   readonly persistence: GameStateRepository<TState, TTx>;
+  /** Optional real-time relay (see GameRelay). */
+  readonly relay?: GameRelay<TState, TAction>;
 }
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any

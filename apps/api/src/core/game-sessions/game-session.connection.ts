@@ -23,6 +23,9 @@ export function registerSessionConnectionSubscribers(): void {
         where: { userId, status: 'ACTIVE', session: { status: 'ACTIVE' } },
         select: { sessionId: true },
       });
+      // A newer change arrived while we were looking up sessions: it announces instead,
+      // so a reconnect's "online" is never overtaken by the "offline" before it.
+      if (connectedUsers.has(userId) !== connected) return;
       for (const { sessionId } of players) {
         const payload: SessionPlayerConnectionPayload = { sessionId, userId, connected };
         socketGateway.toChannel(channels.session(sessionId), PlatformEvents.session.playerConnection, payload);

@@ -26,18 +26,18 @@ model User {
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
 
-  refreshTokens        RefreshToken[]
-  sentFriendRequests   Friendship[]      @relation("FriendshipRequester")
-  receivedFriendRequests Friendship[]    @relation("FriendshipAddressee")
-  notifications        Notification[]
-  hostedRooms          GameRoom[]        @relation("RoomHost")
-  roomMemberships      RoomMember[]
-  gamePlayers          GamePlayer[]
-  sentInvitations      GameInvitation[]  @relation("InvitationInviter")
-  receivedInvitations  GameInvitation[]  @relation("InvitationInvitee")
-  results              GameResult[]
-  stats                PlayerGameStats[]
-  chatMessages         ChatMessage[]
+  refreshTokens          RefreshToken[]
+  sentFriendRequests     Friendship[]      @relation("FriendshipRequester")
+  receivedFriendRequests Friendship[]      @relation("FriendshipAddressee")
+  notifications          Notification[]
+  hostedRooms            GameRoom[]        @relation("RoomHost")
+  roomMemberships        RoomMember[]
+  gamePlayers            GamePlayer[]
+  sentInvitations        GameInvitation[]  @relation("InvitationInviter")
+  receivedInvitations    GameInvitation[]  @relation("InvitationInvitee")
+  results                GameResult[]
+  stats                  PlayerGameStats[]
+  chatMessages           ChatMessage[]
 }
 
 model RefreshToken {
@@ -230,6 +230,12 @@ model GameSession {
   bingoCalledNumbers CalledNumber[]
   squaresGame        SquaresGame?
   squaresMoves       SquaresMove[]
+  ludoGame           LudoGame?
+  ludoMoves          LudoMove[]
+  chessGame          ChessGame?
+  chessMoves         ChessMove[]
+  drawGame           DrawGame?
+  drawTurns          DrawTurn[]
 
   @@index([roomId, status])
   @@index([gameId, status])
@@ -254,9 +260,12 @@ model GamePlayer {
   user    User        @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   // Back-relation for the game-owned board (games/bingo.prisma)
-  bingoBoard PlayerBoard?
+  bingoBoard    PlayerBoard?
   // Back-relation for the game-owned player row (games/squares.prisma)
   squaresPlayer SquaresPlayer?
+  ludoPlayer    LudoPlayer?
+  chessPlayer   ChessPlayer?
+  drawPlayer    DrawPlayer?
 
   @@unique([sessionId, userId])
   @@unique([sessionId, seat])

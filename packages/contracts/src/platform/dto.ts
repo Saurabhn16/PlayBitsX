@@ -370,3 +370,17 @@ export interface CallEndedPayload {
   roomId: string;
   reason: CallEndedReason;
 }
+
+/** A relayed message as other players receive it. */
+export interface RelayMessageDto {
+  sessionId: string;
+  event: string;
+  from: string;
+  data: unknown;
+}
+
+/** Reply to `session:relay:sync`: the current canvas so far. */
+export interface RelaySyncDto {
+  key: string | null;
+  messages: Array<{ event: string; from: string; data: unknown }>;
+}

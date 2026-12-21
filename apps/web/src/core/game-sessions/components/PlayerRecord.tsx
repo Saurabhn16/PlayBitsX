@@ -20,7 +20,8 @@ export function PlayerRecord({ gameId, sessionId }: { gameId: string; sessionId?
     ['Win rate', `${s.winRate}%`],
     ['Streak', s.currentWinStreak > 1 ? `🔥 ${s.currentWinStreak}` : s.currentWinStreak],
     ['Best streak', s.bestWinStreak],
-    [module?.scoreLabel ?? 'Best score', s.bestScore],
+    // Games without a meaningful score (chess) show draws instead.
+    module?.scoreLabel === null ? ['Draws', s.draws] : [module?.scoreLabel ?? 'Best score', s.bestScore],
   ];
   return (
     <section className="rounded-2xl border border-line bg-surface/80 p-4" data-testid="player-record">

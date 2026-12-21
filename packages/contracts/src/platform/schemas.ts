@@ -92,6 +92,9 @@ export type MatchmakingJoinInput = z.infer<typeof MatchmakingJoinSchema>;
 export const RoomRefSchema = z.object({ roomId: id });
 export const SessionRefSchema = z.object({ sessionId: id });
 
+/** A relayed message from a client: the game's binding validates `data`. */
+export const RelayEnvelopeSchema = z.object({ sessionId: id, data: z.unknown() });
+
 export const ChatSendSchema = z.object({
   roomId: id,
   body: z.string().trim().min(1).max(500),

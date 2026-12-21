@@ -1,0 +1,70 @@
+// ════════════════════════════════════════════════════════════════════
+// CHESS — game-owned tables. Written and read only by
+// src/games/chess/chess.repository.ts.
+// ════════════════════════════════════════════════════════════════════
+
+enum ChessPhase {
+  PLAYING
+  FINISHED
+}
+
+enum ChessPlayerStatus {
+  ACTIVE
+  FORFEITED
+}
+
+/// Session-level chess state (one row per session)
+model ChessGame {
+  sessionId     String     @id
+  /// Version of the state shape; engine.restoreState migrates older rows
+  schemaVersion Int        @default(1)
+  phase         ChessPhase
+  /// Time control id, e.g. "10+0" or "none"
+  timeControl   String
+  /// Host colour setting: random, white or black
+  colourChoice  String
+  /// Remaining ms at turnStartedAt; null in casual games
+  clockWhite    Int?
+  clockBlack    Int?
+  turnStartedAt DateTime
+  drawOfferBy   String?
+  takebackBy    String?
+  startedAt     DateTime
+  finishedAt    DateTime?
+  winnerIds     String[]
+  finishReason  String?
+
+  session GameSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+}
+
+model ChessPlayer {
+  sessionId       String
+  userId          String
+  seat            Int
+  /// "w" or "b"
+  colour          String
+  displayName     String
+  status          ChessPlayerStatus @default(ACTIVE)
+  /// Ply count when this player may next offer a draw
+  nextDrawOfferAt Int               @default(0)
+
+  player GamePlayer @relation(fields: [sessionId, userId], references: [sessionId, userId], onDelete: Cascade)
+
+  @@id([sessionId, userId])
+}
+
+/// Moves in order. Append-only, except that an accepted takeback removes the last plies.
+model ChessMove {
+  sessionId String
+  /// 1-based ply
+  ply       Int
+  fromSq    String
+  toSq      String
+  promotion String?
+  san       String
+  playedAt  DateTime @default(now())
+
+  session GameSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  @@id([sessionId, ply])
+}

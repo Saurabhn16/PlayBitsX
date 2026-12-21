@@ -11,6 +11,13 @@ const booleanString = z
   .optional()
   .transform((v) => v === 'true' || v === '1');
 
+/** Reverse proxies in front of the API: 'true'/'1' = one (nginx, Railway), '2' = two (Vercel rewrite → Railway). */
+const proxyHops = z
+  .string()
+  .regex(/^(true|false|\d*)$/, 'TRUST_PROXY must be true, false or a number of proxy hops')
+  .optional()
+  .transform((v) => (!v || v === 'false' ? 0 : v === 'true' ? 1 : Number(v)));
+
 const optionalString = z
   .string()
   .optional()
@@ -29,7 +36,7 @@ const EnvSchema = z.object({
   ACCESS_TOKEN_TTL_SECONDS: z.coerce.number().int().min(60).default(900),
   REFRESH_TOKEN_TTL_DAYS: z.coerce.number().int().min(1).default(30),
   COOKIE_SECURE: booleanString,
-  TRUST_PROXY: booleanString,
+  TRUST_PROXY: proxyHops,
   // Audio/video calls (LiveKit). Calls are disabled unless URL, key and secret are all set.
   /** LiveKit URL browsers connect to, e.g. ws://localhost:7880 or wss://<project>.livekit.cloud */
   LIVEKIT_URL: optionalString,

@@ -22,7 +22,8 @@ import { requestLogger } from './infrastructure/logging/request-logger';
 
 export function createApp(): Express {
   const app = express();
-  if (env.TRUST_PROXY) app.set('trust proxy', 1);
+  // Client IPs (rate limits) come from X-Forwarded-For, counting back this many proxies.
+  if (env.TRUST_PROXY > 0) app.set('trust proxy', env.TRUST_PROXY);
 
   app.use(helmet());
   app.use(cors({ origin: env.CORS_ORIGIN, credentials: true }));

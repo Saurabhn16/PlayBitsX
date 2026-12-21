@@ -11,6 +11,11 @@ const booleanString = z
   .optional()
   .transform((v) => v === 'true' || v === '1');
 
+const optionalString = z
+  .string()
+  .optional()
+  .transform((v) => (v ? v : undefined));
+
 const EnvSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   PORT: z.coerce.number().int().min(0).max(65535).default(4000),
@@ -25,6 +30,15 @@ const EnvSchema = z.object({
   REFRESH_TOKEN_TTL_DAYS: z.coerce.number().int().min(1).default(30),
   COOKIE_SECURE: booleanString,
   TRUST_PROXY: booleanString,
+  // Audio/video calls (LiveKit). Calls are disabled unless URL, key and secret are all set.
+  /** LiveKit URL browsers connect to, e.g. ws://localhost:7880 or wss://<project>.livekit.cloud */
+  LIVEKIT_URL: optionalString,
+  /** Server-to-server LiveKit API URL; defaults to LIVEKIT_URL with http(s). */
+  LIVEKIT_API_URL: optionalString,
+  LIVEKIT_API_KEY: optionalString,
+  LIVEKIT_API_SECRET: optionalString,
+  /** Lifetime of call join tokens; LiveKit refreshes tokens of connected clients itself. */
+  LIVEKIT_TOKEN_TTL_SECONDS: z.coerce.number().int().min(60).max(3600).default(600),
   CORS_ORIGIN: z
     .string()
     .default('http://localhost:5173')

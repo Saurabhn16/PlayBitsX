@@ -12,6 +12,7 @@ import { api } from '../../api';
 import { useCurrentUser } from '../../auth/auth.store';
 import { ChatPanel } from '../../chat/components/ChatPanel';
 import { useGameModule } from '../game-modules';
+import { useCallRoom } from '../../calls/use-call-room';
 
 /**
  * Platform shell of every game: loads the session, subscribes the session and
@@ -24,6 +25,8 @@ export function GameSessionPage() {
   const session = useResource(() => api.sessions.get(sessionId), [sessionId]);
   const module = useGameModule(session.data?.gameId);
   const roomId = session.data?.roomId;
+  const isPlayer = Boolean(session.data?.players.some((p) => p.user.id === me.id));
+  useCallRoom(isPlayer ? roomId : undefined);
 
   useOnConnect(() => {
     if (!roomId) return;

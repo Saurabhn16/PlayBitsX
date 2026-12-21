@@ -1,7 +1,5 @@
 # One-time local setup: dependencies, .env, Postgres, migrations, demo data.
-$ErrorActionPreference = 'Stop'
-Set-Location (Split-Path $PSScriptRoot -Parent)
-function Invoke-Pnpm { corepack pnpm@9.15.9 @args; if ($LASTEXITCODE) { exit $LASTEXITCODE } }
+. "$PSScriptRoot/_common.ps1"
 
 if (-not (Test-Path .env)) {
   Copy-Item .env.example .env
@@ -15,8 +13,7 @@ if (-not (Test-Path .env)) {
 
 Invoke-Pnpm install
 
-docker compose up -d --wait postgres
-if ($LASTEXITCODE) { exit $LASTEXITCODE }
+Start-Database
 
 Invoke-Pnpm --filter @bitlobby/api db:generate
 Invoke-Pnpm --filter @bitlobby/api db:deploy

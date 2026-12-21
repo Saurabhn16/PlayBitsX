@@ -22,7 +22,7 @@ apps/
 |---|---|---|---|
 | shared | errors, validation, utilities, channel names | UI kit, hooks, format, `game-module.ts` (client game contract) | nothing app-internal |
 | infrastructure | database, logging, http errors, socket server/gateway/rate limiter, timers, redis, lifecycle | http client, socket client, storage, store reset | shared |
-| core | auth, users, profiles, friends, presence, notifications, invitations, rooms, chat, matchmaking, game-registry, game-sessions, leaderboards, history, platform event bus | same modules as pages/stores/components | shared, infrastructure |
+| core | auth, users, profiles, friends, presence, notifications, invitations, rooms, chat, calls, matchmaking, game-registry, game-sessions, leaderboards, history, platform event bus | same modules as pages/stores/components | shared, infrastructure |
 | games | `games/bingo/*` | `games/bingo/*` | SDK/`shared/game-module`, own contracts, shared, infrastructure — **never core, never another game** |
 | composition | `server.ts`, `games/index.ts` | `app/*`, `games/registry.ts` | everything |
 
@@ -90,7 +90,7 @@ them; the platform sees state only through `GameStateRepository`.
 
 | Owner | Events |
 |---|---|
-| Platform | `presence:*`, `friend:*`, `notification:*`, `matchmaking:*`, `invitation:*`, `room:*`, `session:*`, `chat:*` |
+| Platform | `presence:*`, `friend:*`, `notification:*`, `matchmaking:*`, `invitation:*`, `room:*`, `session:*`, `chat:*`, `call:*` |
 | Bingo | `bingo:board:shuffle`, `bingo:game:start`, `bingo:number:call` (client → server); `bingo:number:called`, `bingo:line:completed`, `bingo:game:state`, `bingo:game:result` (server → client) |
 
 Channels: `user:<id>`, `room:<id>`, `session:<id>`. The socket layer registers
@@ -99,7 +99,40 @@ each game's inbound bindings generically (`game-session.socket.ts`): validate th
 parse the payload with the game's schema, dispatch, ack `{ version, duplicate }`.
 On a duplicate or `STALE_STATE` the client is re-sent a fresh state sync.
 
-## Web client
+## Calls (audio/video)
+
+Calls are a platform feature tied to **room membership**, not to a game or a
+session, so they work the same for every game and survive a game ending.
+
+- **Media** goes browser ⇄ LiveKit. One LiveKit room per game room, named
+  `bitlobby-room-<roomId>` by the server.
+- **Tokens:** `POST /api/calls/rooms/:roomId/token` issues a short-lived token
+  only to an authenticated member of an open room.
+  - Identity is the user id.
+  - Grants allow joining that one room, mic/camera/screen publishing and
+    subscribing; no data channel, no metadata edits.
+- **Presence:**
+  - `call:join` / `call:leave` / `call:status` (socket) keep an in-memory list
+    of who is in each room's call.
+  - `call:state` is broadcast to the `room:` channel, which drives the
+    "Join call · N in call" button.
+  - It is cleaned up on socket disconnect.
+- **Eviction:** rooms emit `room.memberRemoved` on the platform event bus
+  (leave or kick).
+  - The calls module sends `call:ended` to that user and removes them from
+    LiveKit (`RoomServiceClient`).
+  - When the room closes, it deletes the LiveKit room.
+  - Room and game code never call the calls module.
+- **Web (`core/calls`):**
+  - `CallDock` (mounted in the app layout) keeps the call alive across pages.
+  - `useCallRoom(roomId)` lets lobby and game pages mark the current room.
+  - `CallSession` wraps the LiveKit `Room` (Web Audio mixing, so per-player
+    gain can reach 200%; one audio element per track, cleaned up on
+    disconnect).
+  - The LiveKit SDK is loaded on first join.
+  - Panel geometry (corner docking, clamping, aspect-locked resize) is pure,
+    unit-tested code.
+
 
 `shared/game-module.ts` defines `ClientGameModule` (`SessionView`, optional
 `ConfigFields`, `HistoryView`, display metadata). `app/providers.tsx` injects

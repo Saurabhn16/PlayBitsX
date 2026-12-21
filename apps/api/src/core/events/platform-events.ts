@@ -17,6 +17,8 @@ export interface PlatformEventMap {
     standings: readonly PlayerStanding[];
   };
   'room.changed': { roomId: string };
+  /** A member left or was kicked; `roomClosed` when it was the last member. */
+  'room.memberRemoved': { roomId: string; userId: string; reason: 'LEFT' | 'KICKED'; roomClosed: boolean };
   'presence.changed': { userId: string; status: 'online' | 'in_game' | 'offline' };
 }
 

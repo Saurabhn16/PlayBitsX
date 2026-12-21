@@ -37,8 +37,8 @@ export function LoginPage() {
   return (
     <form onSubmit={submit} className="space-y-4">
       <h1 className="text-2xl font-bold">Welcome back</h1>
-      <Input label="Email or username" value={identifier} onChange={(e) => setIdentifier(e.target.value)} autoFocus required />
-      <Input label="Password" type="password" value={password} onChange={(e) => setPassword(e.target.value)} required />
+      <Input label="Email or username" autoComplete="username" value={identifier} onChange={(e) => setIdentifier(e.target.value)} autoFocus required />
+      <Input label="Password" type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} required />
       {error && <p className="text-sm text-rose-300">{error}</p>}
       <Button type="submit" className="w-full" busy={busy}>
         Sign in
@@ -81,10 +81,10 @@ export function RegisterPage() {
   return (
     <form onSubmit={submit} className="space-y-4">
       <h1 className="text-2xl font-bold">Create your account</h1>
-      <Input label="Email" type="email" {...field('email')} required autoFocus />
-      <Input label="Username" {...field('username')} required minLength={3} maxLength={20} pattern="[A-Za-z0-9_]+" />
-      <Input label="Display name (optional)" {...field('displayName')} maxLength={32} />
-      <Input label="Password" type="password" {...field('password')} required minLength={8} />
+      <Input label="Email" type="email" autoComplete="email" {...field('email')} required autoFocus />
+      <Input label="Username" autoComplete="username" {...field('username')} required minLength={3} maxLength={20} pattern="[A-Za-z0-9_]+" />
+      <Input label="Display name (optional)" autoComplete="nickname" {...field('displayName')} maxLength={32} />
+      <Input label="Password" type="password" autoComplete="new-password" {...field('password')} required minLength={8} />
       {error && <p className="text-sm text-rose-300">{error}</p>}
       <Button type="submit" className="w-full" busy={busy}>
         Create account

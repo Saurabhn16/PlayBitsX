@@ -31,16 +31,31 @@ export function configureAuth(hooks: AuthHooks): void {
   authHooks = hooks;
 }
 
+const SERVER_UNAVAILABLE = "Can't reach the game server. Make sure the API is running, then try again.";
+
 async function send(method: string, path: string, body: unknown, token: string | null): Promise<Response> {
-  return fetch(`${BASE_URL}${path}`, {
-    method,
-    credentials: 'include',
-    headers: {
-      ...(body !== undefined ? { 'content-type': 'application/json' } : {}),
-      ...(token ? { authorization: `Bearer ${token}` } : {}),
-    },
-    body: body !== undefined ? JSON.stringify(body) : undefined,
-  });
+  try {
+    return await fetch(`${BASE_URL}${path}`, {
+      method,
+      credentials: 'include',
+      headers: {
+        ...(body !== undefined ? { 'content-type': 'application/json' } : {}),
+        ...(token ? { authorization: `Bearer ${token}` } : {}),
+      },
+      body: body !== undefined ? JSON.stringify(body) : undefined,
+    });
+  } catch {
+    // Network failure: offline, DNS, or nothing listening.
+    throw new ApiError(0, 'SERVER_UNAVAILABLE', SERVER_UNAVAILABLE);
+  }
+}
+
+function parseJson(text: string): unknown {
+  try {
+    return text ? JSON.parse(text) : null;
+  } catch {
+    return null;
+  }
 }
 
 /** JSON request with one transparent token refresh on 401. */
@@ -52,9 +67,13 @@ export async function request<T>(method: string, path: string, body?: unknown, o
     if (token) res = await send(method, path, body, token);
   }
   if (res.status === 204) return undefined as T;
-  const text = await res.text();
-  const json = text ? JSON.parse(text) : null;
-  if (!res.ok) throw ApiError.from(res.status, (json as ApiErrorResponse | null)?.error);
+  const json = parseJson(await res.text());
+  if (!res.ok) {
+    const error = (json as ApiErrorResponse | null)?.error;
+    // No API error body on a 5xx means a proxy answered for an API that is down.
+    if (!error && res.status >= 500) throw new ApiError(res.status, 'SERVER_UNAVAILABLE', SERVER_UNAVAILABLE);
+    throw ApiError.from(res.status, error);
+  }
   return json as T;
 }
 

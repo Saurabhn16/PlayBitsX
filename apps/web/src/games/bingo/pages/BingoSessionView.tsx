@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useState, type ReactNode } from 'react';
 import { ErrorCodes, type UserSummary } from '@bitlobby/contracts';
 import type { BingoPublicState } from '@bitlobby/contracts/games/bingo';
 import { ApiError, errorMessage } from '../../../infrastructure/api/http-client';
@@ -16,7 +16,7 @@ import { bingoSocket } from '../services/bingo.socket';
 import { useBingoStore } from '../stores/bingo.store';
 import { bestCalls, calledNumbers, completedLines } from '../utilities/lines';
 
-export function BingoSessionView({ session, me, chat, leave, backToRoom }: GameSessionViewProps) {
+export function BingoSessionView({ session, me, chat, leave, backToRoom, rematch }: GameSessionViewProps) {
   useBingoSession(session);
   const { sync, lastCall, feed } = useBingoStore();
   const connected = useSocketStore((s) => s.connected);
@@ -93,7 +93,7 @@ export function BingoSessionView({ session, me, chat, leave, backToRoom }: GameS
           <PlayerStrip state={state} session={session} meId={me.id} />
         </div>
 
-        {state.phase === 'FINISHED' && <ResultBanner state={state} meId={me.id} users={users} backToRoom={backToRoom} />}
+        {state.phase === 'FINISHED' && <ResultBanner state={state} meId={me.id} users={users} backToRoom={backToRoom} rematch={rematch} />}
 
         <Card className="flex flex-col items-center gap-4 sm:gap-5">
           {board ? (
@@ -180,11 +180,13 @@ function ResultBanner({
   meId,
   users,
   backToRoom,
+  rematch,
 }: {
   state: BingoPublicState;
   meId: string;
   users: Map<string, UserSummary>;
   backToRoom(): void;
+  rematch: ReactNode;
 }) {
   const iWon = state.winnerIds.includes(meId);
   const ranked = [...state.players].sort(
@@ -207,7 +209,12 @@ function ResultBanner({
             {state.finishReason === 'LAST_PLAYER_STANDING' ? 'Everyone else left the game.' : `First to ${state.config.winningLines} lines.`}
           </p>
         </div>
-        <Button onClick={backToRoom}>Back to room</Button>
+        <div className="flex flex-wrap items-center gap-2">
+          {rematch}
+          <Button variant="secondary" onClick={backToRoom}>
+            Back to room
+          </Button>
+        </div>
       </div>
       <ol className="mt-4 flex flex-wrap gap-3">
         {ranked.map((p, i) => {

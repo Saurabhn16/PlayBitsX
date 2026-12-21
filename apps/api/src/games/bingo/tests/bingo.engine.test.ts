@@ -191,3 +191,11 @@ describe('Bingo engine', () => {
     expect(a.state).toEqual(b.state);
   });
 });
+
+describe('starting player', () => {
+  it('rotates through the seats with each rematch in the room', () => {
+    const firstCaller = (matchNumber: number) =>
+      bingoEngine.getPublicState(startedGame(3, { matchNumber }).state).currentPlayerId;
+    expect([1, 2, 3, 4].map(firstCaller)).toEqual(['p1', 'p2', 'p3', 'p1']);
+  });
+});

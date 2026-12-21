@@ -25,7 +25,7 @@ export class Clock {
 export const player = (playerId: string): GameActor => ({ kind: 'player', playerId });
 export const system: GameActor = { kind: 'system' };
 
-export function newGame(playerCount: number, options: { seed?: number; config?: Partial<BingoConfig> } = {}) {
+export function newGame(playerCount: number, options: { seed?: number; config?: Partial<BingoConfig>; matchNumber?: number } = {}) {
   const random = seeded(options.seed ?? 42);
   const clock = new Clock();
   const ids = Array.from({ length: playerCount }, (_, i) => `p${i + 1}`);
@@ -35,6 +35,7 @@ export function newGame(playerCount: number, options: { seed?: number; config?: 
       hostId: 'p1',
       players: ids.map((id, seat) => ({ id, seat, displayName: id.toUpperCase() })),
       config: { ...BINGO_DEFAULT_CONFIG, ...options.config },
+      matchNumber: options.matchNumber ?? 1,
     },
     clock.ctx(random),
   );

@@ -66,5 +66,13 @@ export function roomRoutes(): Router {
     res.status(201).json(await roomsService.start(currentUser(req).id, req.params.roomId!));
   });
 
+  router.post('/:roomId/rematch', async (req, res) => {
+    res.json(await roomsService.rematch(currentUser(req).id, req.params.roomId!));
+  });
+
+  router.post('/:roomId/rematch/decline', async (req, res) => {
+    res.json(await roomsService.declineRematch(currentUser(req).id, req.params.roomId!));
+  });
+
   return router;
 }

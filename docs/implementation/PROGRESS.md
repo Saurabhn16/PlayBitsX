@@ -22,6 +22,8 @@
   - **Server and contracts:** LiveKit dev server in compose; API token endpoint with membership checks; `call:*` presence events; eviction on leave, kick or room close.
   - **Floating call panel:** expanded, compact, minimized and fullscreen modes; drag, resize, corner docking and reset; per-player 0–200% volume, local mute and mute-all; output device; screen share.
   - **Connection handling:** reconnect and auto-rejoin, rejoin after a page refresh, duplicate-tab handling, permission errors.
+- **Rematch:** Accept/Decline vote on the result screen; starts the next match automatically when everyone accepts, rotates the first caller, deals fresh boards; a decline returns everyone to the lobby.
+- **Friend search:** search-as-you-type with typo-tolerant ranking; Add, Accept, Requested and Friends states in the results.
 - **Tests:** engine/board/module/registry unit tests, API and web architecture tests, multiplayer/concurrency/platform integration tests, web store and utility tests.
 - **Delivery:** Dockerfiles (api runs `migrate deploy` then starts; web is nginx with an API proxy), compose profiles, CI workflow, PowerShell scripts.
 
@@ -44,6 +46,5 @@
 ## Next
 
 - Redis-backed presence/matchmaking/locks/timers for multi-instance deploys.
-- Rematch button in the result view (feature flag `rematch` is declared; today "Back to room" + start).
 - Lint config, Playwright e2e in CI (local headless-Chrome scripts were used for verification, including the call suite against a real LiveKit server).
 - Calls: a TURN server (LiveKit Cloud or `turn` config) for players behind strict NATs; Redis-backed call presence for multi-instance deploys.

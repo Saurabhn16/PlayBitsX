@@ -2,6 +2,8 @@ import {
   ErrorCodes,
   PlatformEvents,
   type CreateRoomInput,
+  type RematchDeclinedPayload,
+  type RematchResultDto,
   type RoomDto,
   type RoomListItemDto,
   type UpdateRoomSettingsInput,
@@ -10,7 +12,7 @@ import type { AnyGameDefinition } from '@bitlobby/game-sdk';
 import { isUniqueViolation, prisma, withTransaction, type DbTransaction, type Prisma } from '../../infrastructure/database/prisma';
 import { socketGateway } from '../../infrastructure/socket/socket.gateway';
 import { channels } from '../../shared/constants/channels';
-import { Errors } from '../../shared/errors/app-error';
+import { AppError, Errors } from '../../shared/errors/app-error';
 import { randomCode } from '../../shared/utilities/random';
 import { platformEvents } from '../events/platform-events';
 import { parseGameConfig, requireGame } from '../game-registry/game-registry';
@@ -65,6 +67,11 @@ async function lockRoom(tx: DbTransaction, roomId: string): Promise<LockedRoom> 
   const room = rows[0];
   if (!room) throw Errors.notFound('Room');
   return room;
+}
+
+async function activeSessionOf(db: DbTransaction | typeof prisma, roomId: string): Promise<string | null> {
+  const session = await db.gameSession.findFirst({ where: { roomId, status: 'ACTIVE' }, select: { id: true } });
+  return session?.id ?? null;
 }
 
 function resolveMaxPlayers(definition: AnyGameDefinition, requested: number | undefined): number {
@@ -305,6 +312,61 @@ class RoomsService {
 
   start(userId: string, roomId: string): Promise<{ sessionId: string }> {
     return gameSessionService.start(roomId, userId);
+  }
+
+  /**
+   * A rematch vote after a game: marks the player ready and, once every member
+   * of the room has voted, starts the next session with the same settings.
+   * Voting again after the rematch started returns that session.
+   */
+  async rematch(userId: string, roomId: string): Promise<RematchResultDto> {
+    const vote = await withTransaction(async (tx) => {
+      const room = await lockRoom(tx, roomId);
+      const definition = requireGame(room.gameId);
+      if (!definition.supportedFeatures.rematch) {
+        throw Errors.unprocessable(ErrorCodes.FEATURE_NOT_SUPPORTED, `${definition.displayName} has no rematch`);
+      }
+      const member = await tx.roomMember.count({ where: { roomId, userId } });
+      if (!member) throw Errors.forbidden('You are not in this room', ErrorCodes.NOT_ROOM_MEMBER);
+      if (room.status === 'CLOSED') throw Errors.conflict(ErrorCodes.ROOM_CLOSED, 'This room is closed');
+      if (room.status === 'IN_GAME') return { activeSessionId: await activeSessionOf(tx, roomId) };
+      await tx.roomMember.updateMany({ where: { roomId, userId }, data: { isReady: true } });
+      const members = await tx.roomMember.findMany({ where: { roomId }, select: { isReady: true } });
+      return { everyoneVoted: members.length >= definition.minPlayers && members.every((m) => m.isReady) };
+    });
+
+    if ('activeSessionId' in vote) {
+      if (vote.activeSessionId) return { status: 'started', sessionId: vote.activeSessionId };
+      throw Errors.conflict(ErrorCodes.ROOM_IN_GAME, 'A game is in progress');
+    }
+    if (vote.everyoneVoted) {
+      try {
+        return { status: 'started', ...(await gameSessionService.start(roomId, null, { everyoneReady: true })) };
+      } catch (err) {
+        // Someone else's vote (or the host) started it first.
+        if (!(err instanceof AppError) || err.code !== ErrorCodes.ROOM_IN_GAME) throw err;
+        const sessionId = await activeSessionOf(prisma, roomId);
+        if (sessionId) return { status: 'started', sessionId };
+        throw err;
+      }
+    }
+    this.changed(roomId);
+    return { status: 'waiting', room: await this.getDto(roomId) };
+  }
+
+  /** Declining a rematch clears every vote and sends the whole room back to its lobby. */
+  async declineRematch(userId: string, roomId: string): Promise<RoomDto> {
+    await withTransaction(async (tx) => {
+      const room = await lockRoom(tx, roomId);
+      const member = await tx.roomMember.count({ where: { roomId, userId } });
+      if (!member) throw Errors.forbidden('You are not in this room', ErrorCodes.NOT_ROOM_MEMBER);
+      if (room.status !== 'LOBBY') throw Errors.conflict(ErrorCodes.ROOM_IN_GAME, 'The room is not in its lobby');
+      await tx.roomMember.updateMany({ where: { roomId }, data: { isReady: false } });
+    });
+    const payload: RematchDeclinedPayload = { roomId, userId };
+    socketGateway.toChannel(channels.room(roomId), PlatformEvents.room.rematchDeclined, payload);
+    this.changed(roomId);
+    return this.getDto(roomId);
   }
 
   private changed(roomId: string): void {

@@ -73,6 +73,9 @@ export interface RoomDto {
   createdAt: string;
 }
 
+/** Outcome of a rematch vote: still waiting for others, or the new session. */
+export type RematchResultDto = { status: 'waiting'; room: RoomDto } | { status: 'started'; sessionId: string };
+
 export interface RoomListItemDto {
   id: string;
   code: string;
@@ -86,6 +89,12 @@ export interface RoomListItemDto {
 
 export interface RoomKickedPayload {
   roomId: string;
+}
+
+export interface RematchDeclinedPayload {
+  roomId: string;
+  /** The member who declined. */
+  userId: string;
 }
 
 // ── Sessions ────────────────────────────────────────────────────────

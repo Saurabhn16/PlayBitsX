@@ -1,0 +1,44 @@
+import type { UserSummary } from '@bitlobby/contracts';
+import { prisma } from '../../infrastructure/database/prisma';
+import { toUserSummary, userSummarySelect } from './user.mapper';
+
+/** Typos tolerated against the start of a username, by query length. */
+function allowedTypos(length: number): number {
+  return length <= 2 ? 0 : length <= 4 ? 1 : 2;
+}
+
+/**
+ * The players closest to `query`, best first: the exact username, usernames
+ * starting with it, usernames containing it, the fewest typos against the
+ * start of the username (levenshtein), then display names containing it.
+ */
+export async function searchUsers(viewerId: string, query: string, limit = 10): Promise<UserSummary[]> {
+  const q = query.trim().toLowerCase();
+  if (!q) return [];
+  const rows = await prisma.$queryRaw<{ id: string }[]>`
+    SELECT c."id" FROM (
+      SELECT "id",
+             lower("username") AS u,
+             lower("displayName") AS d,
+             levenshtein(left(lower("username"), ${q.length}::int), ${q}) AS typos
+      FROM "User"
+      WHERE "id" <> ${viewerId}
+    ) c
+    WHERE strpos(c.u, ${q}) > 0 OR strpos(c.d, ${q}) > 0 OR c.typos <= ${allowedTypos(q.length)}::int
+    ORDER BY (c.u = ${q}) DESC,
+             (strpos(c.u, ${q}) = 1) DESC,
+             (strpos(c.u, ${q}) > 0) DESC,
+             c.typos,
+             (strpos(c.d, ${q}) > 0) DESC,
+             length(c.u),
+             c.u
+    LIMIT ${limit}::int`;
+  if (rows.length === 0) return [];
+
+  const users = await prisma.user.findMany({ where: { id: { in: rows.map((r) => r.id) } }, select: userSummarySelect });
+  const byId = new Map(users.map((u) => [u.id, u]));
+  return rows.flatMap((r) => {
+    const user = byId.get(r.id);
+    return user ? [toUserSummary(user)] : [];
+  });
+}

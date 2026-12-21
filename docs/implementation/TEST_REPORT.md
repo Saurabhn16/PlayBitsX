@@ -6,9 +6,9 @@ Environment: Windows 11, Node 24.13, PostgreSQL 16 (Docker), pnpm 9.15.9 via cor
 |---|---|---|
 | Typecheck (contracts, game-sdk, api, web) | `pnpm -r typecheck` | ✅ clean |
 | game-sdk registry | `pnpm --filter @bitlobby/game-sdk test` | ✅ 7 / 7 |
-| API unit + architecture (bingo engine 17, board 6, module 3, matchmaking queue 3, boundaries 6) | `pnpm --filter @bitlobby/api test` | ✅ 35 / 35 |
-| Web unit + architecture (boundaries 5, board utilities 6, store 3) | `pnpm --filter @bitlobby/web test` | ✅ 14 / 14 |
-| API integration, real server + Postgres + Socket.IO clients | `pnpm test:integration` | ✅ 16 / 16 |
+| API unit + architecture (bingo engine 18, board 6, module 3, matchmaking queue 3, boundaries 6) | `pnpm --filter @bitlobby/api test` | ✅ 36 / 36 |
+| Web unit + architecture (boundaries, board utilities, store, call logic) | `pnpm --filter @bitlobby/web test` | ✅ 28 / 28 |
+| API integration, real server + Postgres + Socket.IO clients | `pnpm test:integration` | ✅ 30 / 30 |
 | Builds | `tsup` (api `dist/main.js`), `vite build` (web) | ✅ |
 | Production bundle boot | `node dist/main.js` → `GET /api/health` | ✅ `{"status":"ok"}` |
 | Docker images + compose `app` profile | `docker compose --profile app build/up` → `:8080/api/health`, SPA route, `/api/games`, Socket.IO handshake via nginx | ✅ (migrations applied on boot) |
@@ -90,3 +90,16 @@ Headless Chrome drove the full flow at **phone 390×844 (touch)**, **tablet 820�
 The only console errors in run 1 were the expected 401s from a refresh attempt
 on the login page. Bootstrap now skips the refresh when no session hint exists,
 and run 2 had zero errors.
+
+## Rematch and friend search (2026-12-21)
+
+- **Integration (5 rematch + 1 search):**
+  - Rematch: a vote waits for the others and outsiders are refused; simultaneous last votes start exactly one session; the first caller rotates and boards are fresh; a decline clears all votes and emits `room:rematch:declined`; a cancelled vote counts as not voted.
+  - Search: ranking order, typos (transposition, wrong letter), LIKE wildcards treated as text, the searcher excluded.
+- **Engine unit:** the first caller rotates p1 → p2 → p3 → p1 over matches 1–4.
+- **Browser (headless Chrome, 2 players, Vite + API on the test DB): ✅ 4 / 4, no console errors**
+  - A typo (`bne_…`) finds `ben_…`, Add shows "Requested", and Ben sees the request.
+  - A full game, then the Rematch → Accept flow starts a new session for both.
+  - Ben starts match 2, and every call alternates.
+  - Decline moves both players to the room lobby, and both matches stay in history.
+

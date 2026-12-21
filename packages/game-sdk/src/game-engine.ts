@@ -33,6 +33,8 @@ export interface GameInitInput<TConfig> {
   /** Players ordered by seat. */
   readonly players: readonly GamePlayerRef[];
   readonly config: TConfig;
+  /** 1 for the room's first session, 2 for its first rematch, and so on (e.g. to rotate who starts). */
+  readonly matchNumber: number;
 }
 
 export type ActionValidation =

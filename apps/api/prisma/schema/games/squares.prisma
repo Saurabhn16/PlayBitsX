@@ -1,0 +1,71 @@
+// ════════════════════════════════════════════════════════════════════
+// CONNECT SQUARE (Dots and Boxes) — game-owned tables. Written and read
+// only by src/games/squares/squares.repository.ts.
+// ════════════════════════════════════════════════════════════════════
+
+enum SquaresPhase {
+  PLAYING
+  FINISHED
+}
+
+enum SquaresPlayerStatus {
+  ACTIVE
+  FORFEITED
+}
+
+/// Session-level Connect Square state (one row per session)
+model SquaresGame {
+  sessionId            String       @id
+  /// Version of the state shape; engine.restoreState migrates older rows
+  schemaVersion        Int          @default(1)
+  phase                SquaresPhase
+  /// Boxes per side in play
+  gridSize             Int
+  /// Room setting; null = chosen by player count
+  requestedGridSize    Int?
+  turnTimeLimitSeconds Int
+  /// Index (by seat order) of the player whose turn it is
+  turnIndex            Int          @default(0)
+  /// Boxes the current player has completed this turn
+  chain                Int          @default(0)
+  turnDeadlineAt       DateTime?
+  startedAt            DateTime
+  finishedAt           DateTime?
+  winnerIds            String[]
+  finishReason         String?
+
+  session GameSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+}
+
+model SquaresPlayer {
+  sessionId           String
+  userId              String
+  seat                Int
+  status              SquaresPlayerStatus @default(ACTIVE)
+  consecutiveTimeouts Int                 @default(0)
+
+  player GamePlayer @relation(fields: [sessionId, userId], references: [sessionId, userId], onDelete: Cascade)
+
+  @@id([sessionId, userId])
+  @@index([sessionId, seat])
+}
+
+/// Every line drawn, in order (append-only)
+model SquaresMove {
+  sessionId String
+  /// 1-based move order
+  sequence  Int
+  /// Line id (see contracts/games/squares lineGeometry)
+  line      Int
+  playerId  String
+  /// Boxes this line completed
+  boxes     Int[]
+  /// Drawn by the server after a turn timeout
+  auto      Boolean  @default(false)
+  drawnAt   DateTime @default(now())
+
+  session GameSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  @@id([sessionId, sequence])
+  @@unique([sessionId, line])
+}

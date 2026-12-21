@@ -1,12 +1,12 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { ErrorCodes, type UserSummary } from '@bitlobby/contracts';
-import type { BingoPublicState } from '@bitlobby/contracts/games/bingo';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { ErrorCodes } from '@bitlobby/contracts';
 import { ApiError, errorMessage } from '../../../infrastructure/api/http-client';
 import { playSound } from '../../../shared/audio/sounds';
+import { matchDuration, ResultBanner } from '../../../shared/components/result-banner';
+import { rankPositions } from '../../../shared/components/scoreboard';
 import { toast } from '../../../shared/components/toast';
-import { Avatar, Badge, Button, Card, PageSpinner } from '../../../shared/components/ui';
+import { Badge, Button, Card, PageSpinner } from '../../../shared/components/ui';
 import type { GameSessionViewProps } from '../../../shared/game-module';
-import { cn, ordinal } from '../../../shared/utilities/format';
 import { BingoBoard } from '../components/BingoBoard';
 import { CallHistory } from '../components/CallHistory';
 import { bingoScoreboard } from '../components/PlayerPanel';
@@ -100,7 +100,29 @@ export function BingoSessionView({ session, me, chat, leave, backToRoom, rematch
       banner={
         state.phase === 'FINISHED' && (
           <>
-            <ResultBanner state={state} meId={me.id} users={users} backToRoom={backToRoom} rematch={rematch} />
+            <ResultBanner
+              meId={me.id}
+              winnerIds={state.winnerIds}
+              subtitle={state.finishReason === 'LAST_PLAYER_STANDING' ? 'Everyone else left the game.' : `First to ${state.config.winningLines} lines.`}
+              summary={
+                <>
+                  {matchDuration(state.startedPlayingAt, state.finishedAt) && <>Lasted {matchDuration(state.startedPlayingAt, state.finishedAt)} · </>}
+                  {state.calls.length} numbers called
+                </>
+              }
+              rows={rankPositions(
+                state.players.filter((p) => users.has(p.id)),
+                (p) => (state.winnerIds.includes(p.id) ? 1000 : p.completedLines),
+                (p) => p.status === 'FORFEITED',
+              ).map(({ item: p, position }) => ({
+                id: p.id,
+                user: users.get(p.id)!,
+                place: position,
+                note: p.status === 'FORFEITED' ? 'forfeit' : `${p.completedLines} lines`,
+              }))}
+              rematch={rematch}
+              backToRoom={backToRoom}
+            />
             {playerStats}
           </>
         )
@@ -179,74 +201,4 @@ export function BingoSessionView({ session, me, chat, leave, backToRoom, rematch
       </Card>
     </Shell>
   );
-}
-
-function ResultBanner({
-  state,
-  meId,
-  users,
-  backToRoom,
-  rematch,
-}: {
-  state: BingoPublicState;
-  meId: string;
-  users: Map<string, UserSummary>;
-  backToRoom(): void;
-  rematch: ReactNode;
-}) {
-  const iWon = state.winnerIds.includes(meId);
-  const ranked = [...state.players].sort(
-    (a, b) =>
-      Number(state.winnerIds.includes(b.id)) - Number(state.winnerIds.includes(a.id)) ||
-      Number(a.status === 'FORFEITED') - Number(b.status === 'FORFEITED') ||
-      b.completedLines - a.completedLines,
-  );
-  return (
-    <div
-      className={cn(
-        'rounded-2xl border p-4 animate-pop sm:p-5',
-        iWon ? 'border-amber-300/60 bg-gradient-to-r from-amber-500/20 to-orange-500/10' : 'border-line bg-surface/80',
-      )}
-    >
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <p className="text-xl font-black sm:text-2xl">{iWon ? (state.winnerIds.length > 1 ? '🤝 Shared victory!' : '🏆 You won!') : 'Better luck next time'}</p>
-          <p className="text-sm text-muted">
-            {state.finishReason === 'LAST_PLAYER_STANDING' ? 'Everyone else left the game.' : `First to ${state.config.winningLines} lines.`}
-          </p>
-          <p className="mt-1 text-xs text-muted" data-testid="match-summary">
-            {matchDuration(state) && <>Lasted {matchDuration(state)} · </>}
-            {state.calls.length} numbers called
-          </p>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          {rematch}
-          <Button variant="secondary" onClick={backToRoom}>
-            Back to room
-          </Button>
-        </div>
-      </div>
-      <ol className="mt-4 flex flex-wrap gap-3">
-        {ranked.map((p, i) => {
-          const user = users.get(p.id);
-          if (!user) return null;
-          return (
-            <li key={p.id} className="flex items-center gap-2 rounded-xl bg-black/20 px-3 py-2 text-sm">
-              <span className="font-mono text-muted">{state.winnerIds.includes(p.id) ? '1st' : ordinal(i + 1)}</span>
-              <Avatar user={user} size={24} />
-              {user.displayName}
-              <span className="text-xs text-muted">{p.status === 'FORFEITED' ? 'forfeit' : `${p.completedLines} lines`}</span>
-            </li>
-          );
-        })}
-      </ol>
-    </div>
-  );
-}
-
-/** Calling time from the first call phase to the end, as m:ss. */
-function matchDuration(state: BingoPublicState): string | null {
-  if (!state.startedPlayingAt || !state.finishedAt) return null;
-  const seconds = Math.max(0, Math.round((state.finishedAt - state.startedPlayingAt) / 1000));
-  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
 }

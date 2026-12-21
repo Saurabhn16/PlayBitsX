@@ -7,7 +7,8 @@
   "types": "./src/index.ts",
   "exports": {
     ".": "./src/index.ts",
-    "./games/bingo": "./src/games/bingo/index.ts"
+    "./games/bingo": "./src/games/bingo/index.ts",
+    "./games/squares": "./src/games/squares/index.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit"

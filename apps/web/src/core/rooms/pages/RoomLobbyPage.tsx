@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import type { RoomDto } from '@bitlobby/contracts';
 import { errorMessage } from '../../../infrastructure/api/http-client';
@@ -24,6 +24,25 @@ export function RoomLobbyPage() {
   const isMember = Boolean(room?.members.some((m) => m.user.id === me.id));
   useCallRoom(isMember && room?.status !== 'CLOSED' ? roomId : undefined);
   const [busy, setBusy] = useState<string | null>(null);
+
+  // `session:started` takes players into a new game, but a socket that is still
+  // connecting at that moment misses it. So whenever this room is in a game that
+  // I'm still playing (not forfeited), the lobby sends me there.
+  const activeSessionId = room?.status === 'IN_GAME' && isMember ? room.activeSessionId : null;
+  useEffect(() => {
+    if (!activeSessionId) return;
+    let live = true;
+    api.sessions.get(activeSessionId).then(
+      (session) => {
+        const mine = session.players.find((p) => p.user.id === me.id);
+        if (live && session.status === 'ACTIVE' && mine?.status === 'ACTIVE') navigate(routes.play(activeSessionId), { replace: true });
+      },
+      () => undefined,
+    );
+    return () => {
+      live = false;
+    };
+  }, [activeSessionId, me.id, navigate]);
 
   async function run(key: string, action: () => Promise<RoomDto | unknown>) {
     setBusy(key);

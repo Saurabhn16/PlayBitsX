@@ -118,6 +118,20 @@ and run 2 had zero errors.
   - The phone layout has no horizontal overflow.
 - **Regressions:** the rematch/search browser suite still passes 4 / 4. The search's swapped-letter case (`bne_kk` → `ben_kk` first) is covered by integration.
 
+## Connect Square (2026-12-21, branch `feature/connect-square`)
+
+- **Unit and integration:**
+  - Engine 12 tests: auto board size, first player rotates by match, box completion keeps the turn, double boxes, board-complete finish and ties, timeouts pick a safe line, 3 timeouts forfeit, leaving, restore from moves.
+  - Web board helpers 3 tests: keyboard neighbours reach every line on 3×3–7×7, tap areas.
+  - API unit 51/51, integration 37/37: full 2- and 4-player games through the real server (wrong turn and taken line rejected, scores, winners, best score, history), reconnect gets the board, rematch starts a fresh board with the other player first. Web 35/35, SDK 7/7, typecheck clean, build passes (the game view is a 2.8 KB gzip chunk).
+- **Browser (Vite + API on the test DB): ✅ 9 / 9, no console errors**
+  - The catalog card creates a room; the board size setting is saved.
+  - Desktop mouse and phone (390×844, touch) play one game: clicking draws in the player's colour and passes the turn; with tap-twice on, the first tap only selects; arrow keys + Enter draw.
+  - The game is played to the end on a 3×3 board: 9 boxes, 24 lines, feed shows boxes and extra turns.
+  - The result banner, record ("Most boxes") and "24 / 24" lines drawn; no sideways scrolling on the phone; history shows the final board.
+- **Regressions:** Phase 0 7/7, scoreboard 6/6, rematch/search 4/4.
+- **Bug found and fixed:** a player who opened the lobby right before the host pressed Start never left it (their socket was still connecting, so `session:started` was missed). The lobby now loads the room over HTTP at once and sends active players into the running game (decision 40).
+
 ## Phase 0: platform for five games (2026-12-21)
 
 - **Unit and integration:**

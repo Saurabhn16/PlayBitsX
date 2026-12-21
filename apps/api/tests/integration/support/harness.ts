@@ -17,8 +17,17 @@ export async function startTestServer(): Promise<RunningServer> {
 export async function resetDatabase(): Promise<void> {
   const tables = await prisma.$queryRaw<{ tablename: string }[]>`
     SELECT tablename FROM pg_tables WHERE schemaname = 'public' AND tablename <> '_prisma_migrations'`;
-  if (tables.length) {
-    await prisma.$executeRawUnsafe(`TRUNCATE ${tables.map((t) => `"${t.tablename}"`).join(', ')} CASCADE`);
+  // Sockets of the previous test may still be disconnecting, and the server's presence listeners
+  // read sessions while we take exclusive locks: Postgres picks one side of that deadlock to
+  // abort (40P01), and the remedy is to retry.
+  for (let attempt = 1; tables.length; attempt++) {
+    try {
+      await prisma.$executeRawUnsafe(`TRUNCATE ${tables.map((t) => `"${t.tablename}"`).join(', ')} CASCADE`);
+      break;
+    } catch (err) {
+      if (attempt >= 5 || !String((err as Error).message).includes('40P01')) throw err;
+      await new Promise((r) => setTimeout(r, 50 * attempt));
+    }
   }
   presenceService.reset();
   matchmakingService.reset();

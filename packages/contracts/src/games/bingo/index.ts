@@ -59,11 +59,30 @@ export type BingoPhase = 'SETUP' | 'PLAYING' | 'FINISHED';
 export type BingoPlayerStatus = 'ACTIVE' | 'FORFEITED';
 export type BingoFinishReason = 'LINES_COMPLETED' | 'LAST_PLAYER_STANDING';
 
+export interface BingoLineCounts {
+  rows: number;
+  columns: number;
+  diagonals: number;
+}
+
+/** Completed lines by kind; ids index BINGO_LINES (rows, then columns, then diagonals). */
+export function countLinesByKind(lineIds: readonly number[]): BingoLineCounts {
+  const counts: BingoLineCounts = { rows: 0, columns: 0, diagonals: 0 };
+  for (const id of lineIds) {
+    if (id < BINGO_BOARD_SIZE) counts.rows++;
+    else if (id < 2 * BINGO_BOARD_SIZE) counts.columns++;
+    else counts.diagonals++;
+  }
+  return counts;
+}
+
 export interface BingoPublicPlayer {
   id: string;
   seat: number;
   status: BingoPlayerStatus;
   completedLines: number;
+  /** Which kinds of lines; counts only, so boards stay secret until the end. */
+  lines: BingoLineCounts;
 }
 
 export interface BingoCall {
@@ -80,11 +99,16 @@ export interface BingoPublicState {
   config: BingoConfig;
   players: BingoPublicPlayer[];
   currentPlayerId: string | null;
+  /** Who calls first, announced during setup (rotates with rematches). */
+  startingPlayerId: string | null;
   calls: BingoCall[];
   /** Setup or turn deadline, epoch ms. */
   phaseDeadlineAt: number | null;
   winnerIds: string[];
   finishReason: BingoFinishReason | null;
+  /** Epoch ms when calling began and when the game ended (match duration). */
+  startedPlayingAt: number | null;
+  finishedAt: number | null;
   /** All boards, revealed once the game is finished. */
   revealedBoards: Record<string, number[]> | null;
 }

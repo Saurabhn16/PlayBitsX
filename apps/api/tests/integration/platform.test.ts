@@ -180,10 +180,10 @@ describe('matchmaking', () => {
 
 describe('player search', () => {
   it('ranks the closest usernames first and tolerates typos', async () => {
-    const [me, alice, malice, alicia, bob] = await Promise.all(
-      ['searcher_1', 'alice_x', 'malice', 'alicia', 'bob'].map((name) => createPlayer(server, name)),
+    const [me, alice, malice, alicia, bob, ...rest] = await Promise.all(
+      ['searcher_1', 'alice_x', 'malice', 'alicia', 'bob', 'ana_kk', 'ben_kk'].map((name) => createPlayer(server, name)),
     );
-    players = [me!, alice!, malice!, alicia!, bob!];
+    players = [me!, alice!, malice!, alicia!, bob!, ...rest];
     const search = async (q: string) =>
       (await me!.api.get<{ username: string }[]>(`/api/users/search?q=${encodeURIComponent(q)}`)).body.map((u) => u.username);
 
@@ -193,12 +193,14 @@ describe('player search', () => {
     // Typos: transposed letters and a wrong letter still find the player.
     expect(await search('alcie')).toContain('alice_x');
     expect(await search('bab')).toContain('bob');
+    // Swapped letters beat the same number of wrong letters.
+    expect((await search('bne_kk'))[0]).toBe('ben_kk');
     // Short queries need an exact substring; the searcher never finds themselves.
     expect(await search('zz')).toEqual([]);
     expect(await search('searcher')).toEqual([]);
     // LIKE wildcards in the query are plain text.
     expect(await search('%')).toEqual([]);
-    expect(await search('_')).toEqual(['alice_x']);
+    expect((await search('_')).sort()).toEqual(['alice_x', 'ana_kk', 'ben_kk']);
   });
 });
 

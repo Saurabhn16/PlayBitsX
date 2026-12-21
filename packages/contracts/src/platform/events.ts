@@ -39,6 +39,8 @@ export const PlatformEvents = {
     sync: 'session:sync',
     started: 'session:started',
     playerLeft: 'session:player:left',
+    /** A player's connection dropped or came back (presence, not game state). */
+    playerConnection: 'session:player:connection',
     ended: 'session:ended',
   },
   call: {

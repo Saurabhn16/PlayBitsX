@@ -12,6 +12,8 @@ export function callRoutes(): Router {
     limit: env.NODE_ENV === 'test' ? 1000 : 30,
     standardHeaders: 'draft-7',
     legacyHeaders: false,
+    // Per player: callers are always signed in, and IPs behind the Vercel proxy are shared.
+    keyGenerator: (req) => `user:${currentUser(req).id}`,
   });
 
   router.get('/config', (_req, res) => {

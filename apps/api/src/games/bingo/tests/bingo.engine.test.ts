@@ -199,3 +199,26 @@ describe('starting player', () => {
     expect([1, 2, 3, 4].map(firstCaller)).toEqual(['p1', 'p2', 'p3', 'p1']);
   });
 });
+
+describe('public scoreboard data', () => {
+  it('counts completed lines by kind, announces the first caller in setup and times the match', () => {
+    const { state: initial, clock, random } = newGame(2, { config: { winningLines: 3 }, matchNumber: 2 });
+    const setup = bingoEngine.getPublicState(initial);
+    expect(setup.startingPlayerId).toBe('p2');
+    expect(setup.startedPlayingAt).toBeNull();
+
+    // p1: row 0 is 1..5, so calling 1..5 completes it and 1,6,11,16,21 completes column 0.
+    const board = Array.from({ length: 25 }, (_, i) => i + 1);
+    let state: BingoState = { ...initial, players: initial.players.map((p) => (p.id === 'p1' ? { ...p, board } : p)) };
+    state = act(state, { type: 'START_GAME' }, player('p1'), clock.ctx(random)).state;
+    expect(bingoEngine.getPublicState(state).startingPlayerId).toBeNull();
+    const callers = ['p2', 'p1'];
+    for (const [i, n] of [1, 2, 3, 4, 5, 6, 11, 16, 21].entries()) {
+      state = act(state, { type: 'CALL_NUMBER', number: n }, player(callers[i % 2]!), clock.ctx(random)).state;
+    }
+    const p1 = bingoEngine.getPublicState(state).players.find((p) => p.id === 'p1')!;
+    expect(p1.completedLines).toBe(2);
+    expect(p1.lines).toEqual({ rows: 1, columns: 1, diagonals: 0 });
+    expect(bingoEngine.getPublicState(state).startedPlayingAt).toEqual(expect.any(Number));
+  });
+});

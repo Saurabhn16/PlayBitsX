@@ -6,9 +6,9 @@ Environment: Windows 11, Node 24.13, PostgreSQL 16 (Docker), pnpm 9.15.9 via cor
 |---|---|---|
 | Typecheck (contracts, game-sdk, api, web) | `pnpm -r typecheck` | ✅ clean |
 | game-sdk registry | `pnpm --filter @bitlobby/game-sdk test` | ✅ 7 / 7 |
-| API unit + architecture (bingo engine 18, board 6, module 3, matchmaking queue 3, boundaries 6) | `pnpm --filter @bitlobby/api test` | ✅ 36 / 36 |
+| API unit + architecture (bingo engine 19, board 6, module 3, matchmaking queue 3, login rate key 2, boundaries 6) | `pnpm --filter @bitlobby/api test` | ✅ 39 / 39 |
 | Web unit + architecture (boundaries, board utilities, store, call logic) | `pnpm --filter @bitlobby/web test` | ✅ 28 / 28 |
-| API integration, real server + Postgres + Socket.IO clients | `pnpm test:integration` | ✅ 30 / 30 |
+| API integration, real server + Postgres + Socket.IO clients | `pnpm test:integration` | ✅ 32 / 32 |
 | Builds | `tsup` (api `dist/main.js`), `vite build` (web) | ✅ |
 | Production bundle boot | `node dist/main.js` → `GET /api/health` | ✅ `{"status":"ok"}` |
 | Docker images + compose `app` profile | `docker compose --profile app build/up` → `:8080/api/health`, SPA route, `/api/games`, Socket.IO handshake via nginx | ✅ (migrations applied on boot) |
@@ -102,4 +102,19 @@ and run 2 had zero errors.
   - A full game, then the Rematch → Accept flow starts a new session for both.
   - Ben starts match 2, and every call alternates.
   - Decline moves both players to the room lobby, and both matches stay in history.
+
+## Live scoreboard, results and stats (2026-12-21)
+
+- **Engine unit:** line counts by kind, the first caller announced during setup (match 2 → seat 2), and match timing.
+- **Integration:**
+  - A dropped socket emits `session:player:connection` false, then true after a reconnect, and `GET /api/sessions/:id` reflects it.
+  - After a match: `bestScore` equals the player's line count, the favourite opponent is set on your own profile only, and head-to-head matches the recorded outcomes.
+- **Browser (3 players, Vite + API on the test DB): ✅ 6 / 6, no console errors**
+  - "You call first" / "Calls first" shown during setup.
+  - The live scoreboard shows LIVE and "6 / 25" numbers called.
+  - A closed tab shows as Offline to the others and clears on return.
+  - The result shows "Lasted m:ss · N numbers called", line kinds and the record card.
+  - Profiles show the favourite opponent and head-to-head.
+  - The phone layout has no horizontal overflow.
+- **Regressions:** the rematch/search browser suite still passes 4 / 4. The search's swapped-letter case (`bne_kk` → `ben_kk` first) is covered by integration.
 

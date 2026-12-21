@@ -76,6 +76,7 @@ export async function recordCompletion(
         totalScore: s.score,
         currentWinStreak: streak,
         bestWinStreak: streak,
+        bestScore: s.score,
         lastPlayedAt: endedAt,
       },
       update: {
@@ -87,6 +88,7 @@ export async function recordCompletion(
         totalScore: { increment: s.score },
         currentWinStreak: streak,
         bestWinStreak: Math.max(existing?.bestWinStreak ?? 0, streak),
+        bestScore: Math.max(existing?.bestScore ?? 0, s.score),
         lastPlayedAt: endedAt,
       },
     });

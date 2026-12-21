@@ -16,6 +16,7 @@ import { KeyedTimerScheduler } from '../../infrastructure/workers/timer-schedule
 import { AppError, Errors } from '../../shared/errors/app-error';
 import { platformEvents } from '../events/platform-events';
 import { gameRegistry, parseGameConfig } from '../game-registry/game-registry';
+import { presenceService } from '../presence/presence.service';
 import { toUserSummary, userSummarySelect } from '../users/user.mapper';
 import { createGameContext } from './game-context';
 import { GameRuntime, type RuntimeCommand, type RuntimeOutcome } from './game-runtime';
@@ -36,7 +37,12 @@ function toSessionDto(session: SessionWithPlayers): SessionDto {
     config: session.config as Record<string, unknown>,
     players: [...session.players]
       .sort((a, b) => a.seat - b.seat)
-      .map((p) => ({ user: toUserSummary(p.user), seat: p.seat, status: p.status })),
+      .map((p) => ({
+        user: toUserSummary(p.user),
+        seat: p.seat,
+        status: p.status,
+        connected: presenceService.statusOf(p.userId) !== 'offline',
+      })),
     startedAt: session.startedAt.toISOString(),
     endedAt: session.endedAt?.toISOString() ?? null,
   };

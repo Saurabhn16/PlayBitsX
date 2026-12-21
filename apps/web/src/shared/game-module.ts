@@ -17,6 +17,8 @@ export interface GameSessionViewProps {
   backToRoom(): void;
   /** Platform rematch vote for a finished session; null while playing or when unavailable. */
   rematch: ReactNode;
+  /** Platform card with the player's updated record for this game; null while playing. */
+  playerStats: ReactNode;
 }
 
 export interface GameConfigFieldsProps {
@@ -37,6 +39,8 @@ export interface ClientGameModule {
   /** CSS colour used for accents on platform pages. */
   accent: string;
   rules: string[];
+  /** Label for a player's best single-match score on platform pages, e.g. "Most lines". */
+  scoreLabel?: string;
   /** The whole in-game experience for a running or finished session. */
   SessionView: ComponentType<GameSessionViewProps>;
   /** Room-lobby settings editor for the game's configuration. */

@@ -340,6 +340,8 @@ model PlayerGameStats {
   totalScore       Int       @default(0)
   currentWinStreak Int       @default(0)
   bestWinStreak    Int       @default(0)
+  /// Highest score in a single match (Bingo: most completed lines)
+  bestScore        Int       @default(0)
   lastPlayedAt     DateTime?
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)

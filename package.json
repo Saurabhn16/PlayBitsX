@@ -18,5 +18,8 @@
     "db:deploy": "pnpm --filter @bitlobby/api db:deploy",
     "db:seed": "pnpm --filter @bitlobby/api db:seed",
     "db:reset": "pnpm --filter @bitlobby/api db:reset"
+  },
+  "devDependencies": {
+    "railway": "3.26.0"
   }
 }

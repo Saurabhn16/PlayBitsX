@@ -18,3 +18,7 @@ Thumbs.db
 
 # Local tooling
 .qodo/
+
+.vercel
+.env*
+!.env.example

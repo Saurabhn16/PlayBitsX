@@ -3,7 +3,10 @@ import { io, type Socket } from 'socket.io-client';
 import { create } from 'zustand';
 import { ApiError } from '../api/http-client';
 
-const SOCKET_URL = (import.meta.env.VITE_API_URL as string | undefined) || undefined;
+// The socket may live on another origin than the HTTP API (e.g. HTTP proxied by the host,
+// WebSockets straight to the API server). It authenticates with the access token, not cookies.
+const SOCKET_URL =
+  (import.meta.env.VITE_SOCKET_URL as string | undefined) || (import.meta.env.VITE_API_URL as string | undefined) || undefined;
 
 interface SocketState {
   socket: Socket | null;

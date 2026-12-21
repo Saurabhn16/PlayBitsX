@@ -1,0 +1,97 @@
+// ════════════════════════════════════════════════════════════════════
+// BINGO — game-owned tables. Written and read only by
+// src/games/bingo/bingo.repository.ts. Platform code never touches them.
+// ════════════════════════════════════════════════════════════════════
+
+enum BingoPhase {
+  SETUP
+  PLAYING
+  FINISHED
+}
+
+enum BingoBoardStatus {
+  ACTIVE
+  FORFEITED
+}
+
+/// Session-level Bingo state (one row per session)
+model BingoGame {
+  sessionId             String     @id
+  /// Version of the Bingo state shape; engine.restoreState migrates older rows
+  schemaVersion         Int        @default(1)
+  phase                 BingoPhase
+  hostId                String
+  winningLines          Int
+  turnTimeLimitSeconds  Int
+  setupTimeLimitSeconds Int
+  /// Index (by seat order) of the player whose turn it is
+  turnIndex             Int        @default(0)
+  /// Setup or turn deadline
+  phaseDeadlineAt       DateTime?
+  startedPlayingAt      DateTime?
+  finishedAt            DateTime?
+  winnerIds             String[]
+  finishReason          String?
+
+  session GameSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+}
+
+model PlayerBoard {
+  id                  String           @id @default(cuid())
+  sessionId           String
+  userId              String
+  seat                Int
+  status              BingoBoardStatus @default(ACTIVE)
+  shuffleCount        Int              @default(0)
+  consecutiveTimeouts Int              @default(0)
+
+  player       GamePlayer         @relation(fields: [sessionId, userId], references: [sessionId, userId], onDelete: Cascade)
+  cells        BoardCell[]
+  lineProgress BingoLineProgress?
+
+  @@unique([sessionId, userId])
+  @@index([sessionId, seat])
+}
+
+model BoardCell {
+  id       String    @id @default(cuid())
+  boardId  String
+  /// 0..24, row-major
+  position Int
+  /// 1..25
+  number   Int
+  markedAt DateTime?
+
+  board PlayerBoard @relation(fields: [boardId], references: [id], onDelete: Cascade)
+
+  @@unique([boardId, position])
+  @@unique([boardId, number])
+}
+
+model CalledNumber {
+  id         String   @id @default(cuid())
+  sessionId  String
+  number     Int
+  /// 1-based call order
+  sequence   Int
+  calledById String
+  /// Called by the server after a turn timeout
+  auto       Boolean  @default(false)
+  calledAt   DateTime @default(now())
+
+  session GameSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  @@unique([sessionId, number])
+  @@unique([sessionId, sequence])
+}
+
+model BingoLineProgress {
+  boardId         String    @id
+  completedLines  Int       @default(0)
+  /// Indexes into BINGO_LINES
+  lineIds         Int[]
+  reachedTargetAt DateTime?
+  updatedAt       DateTime  @updatedAt
+
+  board PlayerBoard @relation(fields: [boardId], references: [id], onDelete: Cascade)
+}

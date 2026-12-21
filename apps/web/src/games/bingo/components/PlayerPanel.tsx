@@ -1,43 +1,86 @@
-interface PlayerPanelProps {
-  username: string;
-  completedLines: number;
-  isCurrentPlayer: boolean;
-  isWinner: boolean;
-  isMe: boolean;
+import type { SessionDto } from '@bitlobby/contracts';
+import type { BingoPublicState } from '@bitlobby/contracts/games/bingo';
+import { Avatar, Badge, Card } from '../../../shared/components/ui';
+import { cn } from '../../../shared/utilities/format';
+import { earnedLetters } from '../utilities/lines';
+
+/** Compact, horizontally scrolling player row for narrow screens. */
+export function PlayerStrip({ state, session, meId }: { state: BingoPublicState; session: SessionDto; meId: string }) {
+  const users = new Map(session.players.map((p) => [p.user.id, p.user]));
+  const players = [...state.players].sort((a, b) => a.seat - b.seat);
+  return (
+    <div className="-mx-3 flex gap-2 overflow-x-auto px-3 pb-1 sm:mx-0 sm:px-0">
+      {players.map((p) => {
+        const user = users.get(p.id);
+        if (!user) return null;
+        const isTurn = state.phase === 'PLAYING' && state.currentPlayerId === p.id;
+        const won = state.winnerIds.includes(p.id);
+        return (
+          <div
+            key={p.id}
+            className={cn(
+              'flex shrink-0 items-center gap-2 rounded-xl border px-2.5 py-1.5',
+              isTurn ? 'border-indigo-400/80 bg-indigo-500/15' : won ? 'border-emerald-400/60 bg-emerald-500/10' : 'border-line bg-surface-2',
+              p.status === 'FORFEITED' && 'opacity-50',
+            )}
+          >
+            <Avatar user={user} size={26} />
+            <div className="leading-tight">
+              <p className="max-w-24 truncate text-xs font-medium">{p.id === meId ? 'You' : user.displayName}</p>
+              <p className="font-mono text-[11px] tracking-widest text-amber-300">
+                {earnedLetters(p.completedLines, state.config.winningLines) || <span className="text-muted">{p.completedLines}/{state.config.winningLines}</span>}
+              </p>
+            </div>
+          </div>
+        );
+      })}
+    </div>
+  );
 }
 
-export function PlayerPanel({
-  username,
-  completedLines,
-  isCurrentPlayer,
-  isWinner,
-  isMe,
-}: PlayerPanelProps) {
+export function PlayerPanel({ state, session, meId }: { state: BingoPublicState; session: SessionDto; meId: string }) {
+  const users = new Map(session.players.map((p) => [p.user.id, p.user]));
+  const players = [...state.players].sort((a, b) => a.seat - b.seat);
+
   return (
-    <div className={`p-4 rounded-lg border flex flex-col items-center gap-2 min-w-[140px] ${
-      isWinner
-        ? 'bg-green-50 border-green-300'
-        : isCurrentPlayer
-        ? 'bg-blue-50 border-blue-300'
-        : 'bg-white border-gray-300'
-    }`}>
-      <div className="font-semibold text-gray-800">{username}</div>
-      <div className={`text-sm ${isMe ? 'text-blue-600' : 'text-gray-600'}`}>
-        {isMe ? 'You' : 'Opponent'}
-      </div>
-      <div className="text-lg font-mono font-bold">
-        {completedLines} lines
-      </div>
-      {isWinner && (
-        <div className="text-xs bg-green-100 text-green-700 px-2 py-1 rounded">
-          Winner!
-        </div>
-      )}
-      {isCurrentPlayer && !isWinner && (
-        <div className="text-xs bg-blue-100 text-blue-700 px-2 py-1 rounded">
-          Your Turn
-        </div>
-      )}
-    </div>
+    <Card title="Players">
+      <ul className="space-y-2">
+        {players.map((p) => {
+          const user = users.get(p.id);
+          if (!user) return null;
+          const isTurn = state.phase === 'PLAYING' && state.currentPlayerId === p.id;
+          const won = state.winnerIds.includes(p.id);
+          return (
+            <li
+              key={p.id}
+              className={cn(
+                'flex items-center gap-3 rounded-xl border p-2.5 transition',
+                isTurn ? 'border-indigo-400/70 bg-indigo-500/10' : 'border-transparent bg-surface-2',
+                p.status === 'FORFEITED' && 'opacity-50',
+              )}
+            >
+              <Avatar user={user} size={34} />
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-sm font-medium">
+                  {user.displayName} {p.id === meId && <span className="text-muted">(you)</span>}
+                </p>
+                <p className="font-mono text-xs tracking-widest text-amber-300">
+                  {earnedLetters(p.completedLines, state.config.winningLines) || <span className="text-muted">—</span>}
+                </p>
+              </div>
+              <div className="flex flex-col items-end gap-1">
+                {won && <Badge tone="good">Winner</Badge>}
+                {p.status === 'FORFEITED' && <Badge tone="bad">Forfeited</Badge>}
+                {isTurn && <Badge tone="brand">Calling</Badge>}
+                {p.id === state.hostId && state.phase === 'SETUP' && <Badge>Host</Badge>}
+                <span className="text-xs text-muted">
+                  {p.completedLines}/{state.config.winningLines}
+                </span>
+              </div>
+            </li>
+          );
+        })}
+      </ul>
+    </Card>
   );
 }

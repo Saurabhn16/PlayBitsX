@@ -1,72 +1,71 @@
+/**
+ * Development seed: three demo users who are friends, and a Bingo lobby
+ * (code BINGO1) with alice hosting and bob ready. Password: password123
+ */
+import '../src/config/env'; // loads .env files
 import { PrismaClient } from '@prisma/client';
 import argon2 from 'argon2';
 
 const prisma = new PrismaClient();
 
+const pairKey = (a: string, b: string) => (a < b ? `${a}:${b}` : `${b}:${a}`);
+
 async function main() {
-  // Create demo users
-  const passwordHash = await argon2.hash('password123');
+  const passwordHash = await argon2.hash('password123', { type: argon2.argon2id });
+  const people = [
+    { username: 'alice', displayName: 'Alice', avatarColor: '#ec4899' },
+    { username: 'bob', displayName: 'Bob', avatarColor: '#06b6d4' },
+    { username: 'carol', displayName: 'Carol', avatarColor: '#f59e0b' },
+  ];
+  const [alice, bob, carol] = await Promise.all(
+    people.map((p) =>
+      prisma.user.upsert({
+        where: { email: `${p.username}@example.com` },
+        update: {},
+        create: { ...p, email: `${p.username}@example.com`, passwordHash },
+      }),
+    ),
+  );
 
-  const user1 = await prisma.user.upsert({
-    where: { email: 'alice@example.com' },
-    update: {},
-    create: {
-      email: 'alice@example.com',
-      username: 'alice',
-      passwordHash,
-    },
-  });
+  for (const [a, b] of [
+    [alice!, bob!],
+    [alice!, carol!],
+    [bob!, carol!],
+  ] as const) {
+    await prisma.friendship.upsert({
+      where: { pairKey: pairKey(a.id, b.id) },
+      update: {},
+      create: { requesterId: a.id, addresseeId: b.id, pairKey: pairKey(a.id, b.id), status: 'ACCEPTED', respondedAt: new Date() },
+    });
+  }
 
-  const user2 = await prisma.user.upsert({
-    where: { email: 'bob@example.com' },
-    update: {},
-    create: {
-      email: 'bob@example.com',
-      username: 'bob',
-      passwordHash,
-    },
-  });
-
-  // Create a demo room
   const room = await prisma.gameRoom.upsert({
     where: { code: 'BINGO1' },
     update: {},
     create: {
       code: 'BINGO1',
+      gameId: 'bingo',
       name: 'Demo Bingo Room',
-      hostId: user1.id,
+      hostId: alice!.id,
       maxPlayers: 4,
-      status: 'WAITING',
+      visibility: 'PUBLIC',
+      config: { winningLines: 5, turnTimeLimitSeconds: 30, setupTimeLimitSeconds: 60 },
     },
   });
-
-  // Add players to room
-  await prisma.roomPlayer.upsert({
-    where: { roomId_userId: { roomId: room.id, userId: user1.id } },
-    update: {},
-    create: {
-      roomId: room.id,
-      userId: user1.id,
-      position: 1,
-      isReady: true,
-    },
-  });
-
-  await prisma.roomPlayer.upsert({
-    where: { roomId_userId: { roomId: room.id, userId: user2.id } },
-    update: {},
-    create: {
-      roomId: room.id,
-      userId: user2.id,
-      position: 2,
-      isReady: true,
-    },
-  });
+  for (const [seat, user, isReady] of [
+    [0, alice!, true],
+    [1, bob!, true],
+  ] as const) {
+    await prisma.roomMember.upsert({
+      where: { roomId_userId: { roomId: room.id, userId: user.id } },
+      update: {},
+      create: { roomId: room.id, userId: user.id, seat, isReady },
+    });
+  }
 
   console.log('Seed completed');
-  console.log(`User 1: ${user1.email} (id: ${user1.id})`);
-  console.log(`User 2: ${user2.email} (id: ${user2.id})`);
-  console.log(`Room: ${room.code} (id: ${room.id})`);
+  console.log('Users: alice@example.com, bob@example.com, carol@example.com (password123)');
+  console.log(`Room: ${room.code} (${room.id})`);
 }
 
 main()
@@ -74,6 +73,4 @@ main()
     console.error(e);
     process.exit(1);
   })
-  .finally(async () => {
-    await prisma.$disconnect();
-  });
+  .finally(() => prisma.$disconnect());

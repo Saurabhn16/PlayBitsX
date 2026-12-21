@@ -1,33 +1,19 @@
-FROM node:20-alpine
+# syntax=docker/dockerfile:1
+# Build from the repository root: docker build -f apps/web/Dockerfile .
+FROM node:22-alpine AS build
+RUN corepack enable && corepack prepare pnpm@9.15.9 --activate
+WORKDIR /repo
+COPY pnpm-lock.yaml pnpm-workspace.yaml package.json tsconfig.base.json ./
+COPY apps/web/package.json apps/web/
+COPY packages/contracts/package.json packages/contracts/
+RUN pnpm install --frozen-lockfile --filter "@bitlobby/web..."
+COPY packages/contracts packages/contracts
+COPY apps/web apps/web
+# Same-origin build: nginx proxies /api and /socket.io to the API.
+ENV VITE_API_URL=""
+RUN pnpm --filter @bitlobby/web build
 
-WORKDIR /app
-
-# Install pnpm
-RUN npm install -g pnpm@9
-
-# Copy workspace files
-COPY package.json pnpm-workspace.yaml pnpm-lock.yaml* ./
-COPY apps/web/package.json ./apps/web/package.json
-COPY packages/contracts/package.json ./packages/contracts/package.json
-COPY packages/game-sdk/package.json ./packages/game-sdk/package.json
-
-# Install dependencies
-RUN pnpm install --frozen-lockfile
-
-# Copy source code
-COPY . .
-
-# Build shared packages
-RUN pnpm run build:packages
-
-# Build frontend
-RUN pnpm --filter @bingo/web build
-
-# Use nginx to serve static files
-FROM nginx:alpine
-COPY --from=0 /app/apps/web/dist /usr/share/nginx/html
-COPY apps/web/nginx.conf /etc/nginx/conf.d/default.conf
-
+FROM nginx:1.27-alpine
+COPY infra/nginx/nginx.conf /etc/nginx/conf.d/default.conf
+COPY --from=build /repo/apps/web/dist /usr/share/nginx/html
 EXPOSE 80
-
-CMD ["nginx", "-g", "daemon off;"]

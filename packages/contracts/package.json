@@ -1,0 +1,21 @@
+{
+  "name": "@bitlobby/contracts",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Wire contracts (REST DTOs, Socket.IO events, payload schemas) shared by api and web. Platform contracts at the root; game contracts under ./games/<id>.",
+  "main": "./src/index.ts",
+  "types": "./src/index.ts",
+  "exports": {
+    ".": "./src/index.ts",
+    "./games/bingo": "./src/games/bingo/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "zod": "3.25.76"
+  },
+  "devDependencies": {
+    "typescript": "5.9.3"
+  }
+}

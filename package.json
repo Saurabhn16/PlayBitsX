@@ -1,0 +1,22 @@
+{
+  "name": "bitlobby",
+  "version": "0.1.0",
+  "private": true,
+  "description": "BitLobby — a multi-game platform. First playable game: Bingo.",
+  "packageManager": "pnpm@9.15.9",
+  "engines": {
+    "node": ">=20.11"
+  },
+  "scripts": {
+    "dev": "pnpm --parallel --filter @bitlobby/api --filter @bitlobby/web dev",
+    "build": "pnpm -r --workspace-concurrency=1 build",
+    "typecheck": "pnpm -r typecheck",
+    "test": "pnpm -r test",
+    "test:integration": "pnpm --filter @bitlobby/api test:integration",
+    "db:generate": "pnpm --filter @bitlobby/api db:generate",
+    "db:migrate": "pnpm --filter @bitlobby/api db:migrate",
+    "db:deploy": "pnpm --filter @bitlobby/api db:deploy",
+    "db:seed": "pnpm --filter @bitlobby/api db:seed",
+    "db:reset": "pnpm --filter @bitlobby/api db:reset"
+  }
+}

@@ -1,0 +1,349 @@
+// ════════════════════════════════════════════════════════════════════
+// PLATFORM SCHEMA — game-agnostic. Every game reuses these tables.
+// Game-owned tables live in ./games/<gameId>.prisma.
+// ════════════════════════════════════════════════════════════════════
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ── Identity ────────────────────────────────────────────────────────
+
+model User {
+  id           String   @id @default(cuid())
+  email        String   @unique
+  /// Lower-cased handle, unique
+  username     String   @unique
+  displayName  String
+  passwordHash String
+  bio          String?  @db.VarChar(280)
+  avatarColor  String   @default("#6366f1")
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  refreshTokens        RefreshToken[]
+  sentFriendRequests   Friendship[]      @relation("FriendshipRequester")
+  receivedFriendRequests Friendship[]    @relation("FriendshipAddressee")
+  notifications        Notification[]
+  hostedRooms          GameRoom[]        @relation("RoomHost")
+  roomMemberships      RoomMember[]
+  gamePlayers          GamePlayer[]
+  sentInvitations      GameInvitation[]  @relation("InvitationInviter")
+  receivedInvitations  GameInvitation[]  @relation("InvitationInvitee")
+  results              GameResult[]
+  stats                PlayerGameStats[]
+  chatMessages         ChatMessage[]
+}
+
+model RefreshToken {
+  id        String    @id @default(cuid())
+  userId    String
+  /// sha256 of the opaque token; the raw token only lives in the cookie
+  tokenHash String    @unique
+  expiresAt DateTime
+  revokedAt DateTime?
+  createdAt DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+// ── Social ──────────────────────────────────────────────────────────
+
+enum FriendshipStatus {
+  PENDING
+  ACCEPTED
+}
+
+model Friendship {
+  id          String           @id @default(cuid())
+  requesterId String
+  addresseeId String
+  /// Sorted "userA:userB" — one friendship per pair regardless of direction
+  pairKey     String           @unique
+  status      FriendshipStatus @default(PENDING)
+  createdAt   DateTime         @default(now())
+  respondedAt DateTime?
+
+  requester User @relation("FriendshipRequester", fields: [requesterId], references: [id], onDelete: Cascade)
+  addressee User @relation("FriendshipAddressee", fields: [addresseeId], references: [id], onDelete: Cascade)
+
+  @@index([requesterId, status])
+  @@index([addresseeId, status])
+}
+
+model Notification {
+  id        String    @id @default(cuid())
+  userId    String
+  /// e.g. FRIEND_REQUEST, FRIEND_ACCEPTED, GAME_INVITATION, GAME_RESULT
+  type      String
+  title     String
+  body      String
+  data      Json      @default("{}")
+  readAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+  @@index([userId, readAt])
+}
+
+// ── Rooms (lobbies) ─────────────────────────────────────────────────
+
+enum RoomStatus {
+  LOBBY
+  IN_GAME
+  CLOSED
+}
+
+enum RoomVisibility {
+  PUBLIC
+  PRIVATE
+}
+
+enum RoomOrigin {
+  CUSTOM
+  MATCHMAKING
+}
+
+model GameRoom {
+  id         String         @id @default(cuid())
+  code       String         @unique
+  /// Registered game module id, e.g. "bingo"
+  gameId     String
+  name       String
+  hostId     String
+  status     RoomStatus     @default(LOBBY)
+  visibility RoomVisibility @default(PRIVATE)
+  origin     RoomOrigin     @default(CUSTOM)
+  maxPlayers Int
+  /// Game-specific settings, validated by the game module's config schema
+  config     Json           @default("{}")
+  createdAt  DateTime       @default(now())
+  updatedAt  DateTime       @updatedAt
+  closedAt   DateTime?
+
+  host        User             @relation("RoomHost", fields: [hostId], references: [id])
+  members     RoomMember[]
+  sessions    GameSession[]
+  invitations GameInvitation[]
+  messages    ChatMessage[]
+
+  @@index([gameId, status, visibility])
+}
+
+model RoomMember {
+  id       String   @id @default(cuid())
+  roomId   String
+  userId   String
+  seat     Int
+  isReady  Boolean  @default(false)
+  joinedAt DateTime @default(now())
+
+  room GameRoom @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  user User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([roomId, userId])
+  @@unique([roomId, seat])
+  @@index([userId])
+}
+
+enum InvitationStatus {
+  PENDING
+  ACCEPTED
+  DECLINED
+  CANCELLED
+  EXPIRED
+}
+
+model GameInvitation {
+  id          String           @id @default(cuid())
+  roomId      String
+  gameId      String
+  inviterId   String
+  inviteeId   String
+  status      InvitationStatus @default(PENDING)
+  createdAt   DateTime         @default(now())
+  respondedAt DateTime?
+  expiresAt   DateTime
+
+  room    GameRoom @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  inviter User     @relation("InvitationInviter", fields: [inviterId], references: [id], onDelete: Cascade)
+  invitee User     @relation("InvitationInvitee", fields: [inviteeId], references: [id], onDelete: Cascade)
+
+  @@index([inviteeId, status])
+  @@index([roomId, status])
+}
+
+model ChatMessage {
+  id        String   @id @default(cuid())
+  roomId    String
+  userId    String
+  body      String   @db.VarChar(500)
+  createdAt DateTime @default(now())
+
+  room GameRoom @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  user User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([roomId, createdAt])
+}
+
+// ── Game sessions (one per match, any game) ─────────────────────────
+
+enum GameSessionStatus {
+  ACTIVE
+  COMPLETED
+  ABANDONED
+}
+
+model GameSession {
+  id           String            @id @default(cuid())
+  roomId       String
+  /// Which game module owns this session's state
+  gameId       String
+  /// Engine version that created the session
+  gameVersion  String
+  status       GameSessionStatus @default(ACTIVE)
+  /// Monotonic; +1 per applied action. Used for optimistic concurrency.
+  stateVersion Int               @default(0)
+  /// Validated game configuration snapshot
+  config       Json
+  startedAt    DateTime          @default(now())
+  endedAt      DateTime?
+
+  room    GameRoom     @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  players GamePlayer[]
+  actions GameAction[]
+  results GameResult[]
+  history GameHistory?
+
+  // Back-relations Prisma requires for game-owned tables (games/*.prisma).
+  // Platform code never reads them.
+  bingoGame          BingoGame?
+  bingoCalledNumbers CalledNumber[]
+
+  @@index([roomId, status])
+  @@index([gameId, status])
+}
+
+enum GamePlayerStatus {
+  ACTIVE
+  LEFT
+}
+
+/// A user seated in a session
+model GamePlayer {
+  id        String           @id @default(cuid())
+  sessionId String
+  userId    String
+  seat      Int
+  status    GamePlayerStatus @default(ACTIVE)
+  joinedAt  DateTime         @default(now())
+  leftAt    DateTime?
+
+  session GameSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  user    User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  // Back-relation for the game-owned board (games/bingo.prisma)
+  bingoBoard PlayerBoard?
+
+  @@unique([sessionId, userId])
+  @@unique([sessionId, seat])
+  @@index([userId, status])
+}
+
+/// Append-only log of every applied action (player or system)
+model GameAction {
+  id            String   @id @default(cuid())
+  sessionId     String
+  /// null for system actions (deadlines)
+  actorId       String?
+  type          String
+  payload       Json
+  /// Client idempotency key; unique per session
+  requestId     String
+  /// stateVersion after this action was applied
+  resultVersion Int
+  createdAt     DateTime @default(now())
+
+  session GameSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  @@unique([sessionId, requestId])
+  @@unique([sessionId, resultVersion])
+}
+
+// ── Results, history, leaderboards ──────────────────────────────────
+
+enum GameOutcome {
+  WIN
+  LOSS
+  DRAW
+  FORFEIT
+}
+
+model GameResult {
+  id        String      @id @default(cuid())
+  sessionId String
+  userId    String
+  gameId    String
+  placement Int
+  outcome   GameOutcome
+  score     Int         @default(0)
+  /// Game-specific per-player stats
+  stats     Json        @default("{}")
+  createdAt DateTime    @default(now())
+
+  session GameSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  user    User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([sessionId, userId])
+  @@index([userId, gameId, createdAt])
+}
+
+/// Immutable summary of a finished match
+model GameHistory {
+  id          String   @id @default(cuid())
+  sessionId   String   @unique
+  roomId      String
+  gameId      String
+  gameVersion String
+  playerCount Int
+  winnerIds   String[]
+  endReason   String
+  durationMs  Int
+  /// Game-specific summary from engine.calculateResults
+  summary     Json
+  startedAt   DateTime
+  endedAt     DateTime
+
+  session GameSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  @@index([gameId, endedAt])
+}
+
+/// Aggregates per (user, game), maintained when a session completes
+model PlayerGameStats {
+  userId           String
+  gameId           String
+  gamesPlayed      Int       @default(0)
+  wins             Int       @default(0)
+  losses           Int       @default(0)
+  draws            Int       @default(0)
+  forfeits         Int       @default(0)
+  totalScore       Int       @default(0)
+  currentWinStreak Int       @default(0)
+  bestWinStreak    Int       @default(0)
+  lastPlayedAt     DateTime?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([userId, gameId])
+  @@index([gameId, wins])
+}

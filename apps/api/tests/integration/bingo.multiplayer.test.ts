@@ -1,0 +1,254 @@
+import type { SessionEndedPayload, SessionStartedPayload } from '@bitlobby/contracts';
+import type {
+  BingoGameResultEvent,
+  BingoLineCompletedEvent,
+  BingoNumberCalledEvent,
+  BingoStateSync,
+} from '@bitlobby/contracts/games/bingo';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import type { RunningServer } from '../../src/server';
+import {
+  closeAll,
+  createPlayer,
+  emitAck,
+  emitOk,
+  EventRecorder,
+  prisma,
+  requestId,
+  resetDatabase,
+  setupRoom,
+  startTestServer,
+  type TestPlayer,
+} from './support/harness';
+
+let server: RunningServer;
+let players: TestPlayer[] = [];
+
+beforeAll(async () => {
+  server = await startTestServer();
+});
+afterAll(async () => {
+  await server.close();
+  await prisma.$disconnect();
+});
+beforeEach(resetDatabase);
+afterEach(() => closeAll(players));
+
+interface Tracked {
+  player: TestPlayer;
+  state: EventRecorder<BingoStateSync>;
+  called: EventRecorder<BingoNumberCalledEvent>;
+  lines: EventRecorder<BingoLineCompletedEvent>;
+  result: EventRecorder<BingoGameResultEvent>;
+  ended: EventRecorder<SessionEndedPayload>;
+  started: EventRecorder<SessionStartedPayload>;
+}
+
+function track(player: TestPlayer): Tracked {
+  return {
+    player,
+    state: new EventRecorder(player.socket, 'bingo:game:state'),
+    called: new EventRecorder(player.socket, 'bingo:number:called'),
+    lines: new EventRecorder(player.socket, 'bingo:line:completed'),
+    result: new EventRecorder(player.socket, 'bingo:game:result'),
+    ended: new EventRecorder(player.socket, 'session:ended'),
+    started: new EventRecorder(player.socket, 'session:started'),
+  };
+}
+
+async function startSession(count: number) {
+  players = await Promise.all(Array.from({ length: count }, () => createPlayer(server)));
+  const tracked = players.map(track);
+  const room = await setupRoom(players);
+  const start = await players[0]!.api.post<{ sessionId: string }>(`/api/rooms/${room.id}/start`);
+  expect(start.status).toBe(201);
+  const { sessionId } = start.body;
+  for (const t of tracked) {
+    expect((await t.started.next()).sessionId).toBe(sessionId);
+    await emitOk(t.player.socket, 'session:subscribe', { sessionId });
+    await t.state.next((s) => s.sessionId === sessionId);
+  }
+  return { room, sessionId, tracked };
+}
+
+/** The player whose turn it is calls the lowest uncalled number until the game ends. */
+async function playToCompletion(sessionId: string, tracked: Tracked[]) {
+  const host = tracked[0]!;
+  let calls = 0;
+  for (;;) {
+    const latest = host.state.last()!;
+    if (latest.public.phase === 'FINISHED') return calls;
+    const current = tracked.find((t) => t.player.id === latest.public.currentPlayerId)!;
+    const called = new Set(latest.public.calls.map((c) => c.number));
+    const number = [...Array(25).keys()].map((i) => i + 1).find((n) => !called.has(n))!;
+    const ack = await emitAck(current.player.socket, 'bingo:number:call', {
+      sessionId,
+      requestId: requestId(),
+      expectedVersion: latest.version,
+      payload: { number },
+    });
+    expect(ack).toMatchObject({ ok: true, data: { version: latest.version + 1, duplicate: false } });
+    await host.state.next((s) => s.version === latest.version + 1);
+    calls++;
+    expect(calls).toBeLessThanOrEqual(25);
+  }
+}
+
+describe.each([2, 5])('Bingo with %i players', (count) => {
+  it('plays a complete game end-to-end and records results', async () => {
+    const { room, sessionId, tracked } = await startSession(count);
+    const [host, guest] = tracked as [Tracked, Tracked];
+
+    // Setup phase: secret boards, shuffling, host-only start.
+    const initial = guest.state.last()!;
+    expect(initial.public.phase).toBe('SETUP');
+    expect(initial.public.players).toHaveLength(count);
+    expect(initial.private?.board).toHaveLength(25);
+    expect(initial.public.revealedBoards).toBeNull();
+
+    await emitOk(guest.player.socket, 'bingo:board:shuffle', { sessionId, requestId: requestId(), payload: {} });
+    const shuffled = await guest.state.next((s) => s.version === initial.version + 1);
+    expect(shuffled.private!.board).not.toEqual(initial.private!.board);
+    expect(shuffled.private!.shufflesRemaining).toBe(initial.private!.shufflesRemaining - 1);
+
+    const notHost = await emitAck(guest.player.socket, 'bingo:game:start', { sessionId, requestId: requestId() });
+    expect(notHost).toMatchObject({ ok: false, error: { code: 'NOT_HOST' } });
+
+    await emitOk(host.player.socket, 'bingo:game:start', { sessionId, requestId: requestId() });
+    const playing = await host.state.next((s) => s.public.phase === 'PLAYING');
+    expect(playing.public.currentPlayerId).toBe(host.player.id);
+
+    const outOfTurn = await emitAck(guest.player.socket, 'bingo:number:call', {
+      sessionId,
+      requestId: requestId(),
+      payload: { number: 1 },
+    });
+    expect(outOfTurn).toMatchObject({ ok: false, error: { code: 'NOT_YOUR_TURN' } });
+
+    const calls = await playToCompletion(sessionId, tracked);
+
+    // Every player saw every call, the result and the platform session end.
+    for (const t of tracked) {
+      const result = await t.result.next();
+      expect(result.data.winnerIds.length).toBeGreaterThan(0);
+      await t.ended.next((e) => e.sessionId === sessionId);
+      await t.called.next((c) => c.data.call.sequence === calls);
+      expect(t.called.received).toHaveLength(calls);
+    }
+    expect(host.lines.received.length).toBeGreaterThan(0);
+
+    const final = host.state.last()!;
+    expect(final.public.phase).toBe('FINISHED');
+    expect(final.public.finishReason).toBe('LINES_COMPLETED');
+    expect(Object.keys(final.public.revealedBoards!)).toHaveLength(count);
+    const winners = final.public.winnerIds;
+
+    // Platform records: results, history, stats, session + room state.
+    const session = await prisma.gameSession.findUniqueOrThrow({ where: { id: sessionId } });
+    expect(session).toMatchObject({ status: 'COMPLETED', gameId: 'bingo' });
+    expect(await prisma.gameResult.count({ where: { sessionId } })).toBe(count);
+    const history = await prisma.gameHistory.findUniqueOrThrow({ where: { sessionId } });
+    expect(history.winnerIds.sort()).toEqual([...winners].sort());
+    expect(await prisma.playerGameStats.count({ where: { gameId: 'bingo' } })).toBe(count);
+    expect((await prisma.gameRoom.findUniqueOrThrow({ where: { id: room.id } })).status).toBe('LOBBY');
+
+    // Bingo-owned records.
+    expect(await prisma.calledNumber.count({ where: { sessionId } })).toBe(calls);
+    expect(await prisma.boardCell.count({ where: { board: { sessionId }, markedAt: { not: null } } })).toBe(calls * count);
+    const progress = await prisma.bingoLineProgress.findMany({ where: { board: { sessionId } }, include: { board: true } });
+    for (const p of progress) {
+      expect(p.completedLines).toBe(final.public.players.find((x) => x.id === p.board.userId)!.completedLines);
+      if (winners.includes(p.board.userId)) expect(p.reachedTargetAt).not.toBeNull();
+    }
+
+    // Platform read APIs.
+    const leaderboard = await host.player.api.get('/api/leaderboards/bingo');
+    expect(leaderboard.body.entries.filter((e: { wins: number }) => e.wins === 1)).toHaveLength(winners.length);
+    const historyList = await guest.player.api.get('/api/history');
+    expect(historyList.body[0]).toMatchObject({ sessionId, gameId: 'bingo', playerCount: count });
+    const detail = await guest.player.api.get(`/api/history/${sessionId}`);
+    expect(detail.body.standings).toHaveLength(count);
+    expect((detail.body.summary.calledNumbers as number[]).length).toBe(calls);
+    const notifications = await guest.player.api.get('/api/notifications');
+    expect(notifications.body.items.some((n: { type: string }) => n.type === 'GAME_RESULT')).toBe(true);
+
+    // Actions after the end are rejected; the room can host a rematch.
+    const late = await emitAck(host.player.socket, 'bingo:number:call', { sessionId, requestId: requestId(), payload: { number: 1 } });
+    expect(late).toMatchObject({ ok: false, error: { code: 'SESSION_NOT_ACTIVE' } });
+    for (const t of tracked.slice(1)) await t.player.api.post(`/api/rooms/${room.id}/ready`, { ready: true });
+    const rematch = await host.player.api.post(`/api/rooms/${room.id}/start`);
+    expect(rematch.status).toBe(201);
+    expect(rematch.body.sessionId).not.toBe(sessionId);
+  });
+});
+
+describe('Bingo rooms and player management', () => {
+  it('enforces room capacity, readiness, host-only start and minimum players', async () => {
+    players = await Promise.all(Array.from({ length: 6 }, () => createPlayer(server)));
+    const [host, second, ...rest] = players as [TestPlayer, TestPlayer, ...TestPlayer[]];
+    const room = (await host.api.post('/api/rooms', { gameId: 'bingo', maxPlayers: 5 })).body;
+
+    expect((await host.api.post(`/api/rooms/${room.id}/start`)).body.error.code).toBe('NOT_ENOUGH_PLAYERS');
+    await second.api.post('/api/rooms/join', { code: room.code });
+    expect((await host.api.post(`/api/rooms/${room.id}/start`)).body.error.code).toBe('PLAYERS_NOT_READY');
+    await second.api.post(`/api/rooms/${room.id}/ready`, { ready: true });
+    expect((await second.api.post(`/api/rooms/${room.id}/start`)).body.error.code).toBe('NOT_ROOM_HOST');
+
+    for (const p of rest.slice(0, 3)) expect((await p.api.post('/api/rooms/join', { code: room.code })).status).toBe(200);
+    const full = await rest[3]!.api.post('/api/rooms/join', { code: room.code });
+    expect(full.body.error.code).toBe('ROOM_FULL');
+
+    expect((await host.api.post('/api/rooms', { gameId: 'bingo', maxPlayers: 6 })).status).toBe(400);
+    expect((await host.api.post('/api/rooms', { gameId: 'chess' })).body.error.code).toBe('UNKNOWN_GAME');
+    expect((await host.api.post('/api/rooms', { gameId: 'bingo', config: { winningLines: 99 } })).status).toBe(400);
+  });
+
+  it('forfeits players who leave mid-game and ends with the last player standing', async () => {
+    const { room, sessionId, tracked } = await startSession(3);
+    const [a, b, c] = tracked as [Tracked, Tracked, Tracked];
+    const leftEvents = new EventRecorder(c.player.socket, 'session:player:left');
+    await emitOk(a.player.socket, 'bingo:game:start', { sessionId, requestId: requestId() });
+    await c.state.next((s) => s.public.phase === 'PLAYING');
+
+    // The host leaves on their own turn: turn and host pass on.
+    expect((await a.player.api.post(`/api/rooms/${room.id}/leave`)).status).toBe(204);
+    await leftEvents.next((e) => e.userId === a.player.id);
+    const afterLeave = await c.state.next((s) => s.public.players.some((p) => p.status === 'FORFEITED'));
+    expect(afterLeave.public.currentPlayerId).toBe(b.player.id);
+    expect(afterLeave.public.hostId).toBe(b.player.id);
+    expect((await prisma.gameRoom.findUniqueOrThrow({ where: { id: room.id } })).hostId).toBe(b.player.id);
+
+    // Forfeit via the session endpoint (stays in the room).
+    expect((await b.player.api.post(`/api/sessions/${sessionId}/leave`)).status).toBe(204);
+    const result = await c.result.next();
+    expect(result.data).toMatchObject({ winnerIds: [c.player.id], reason: 'LAST_PLAYER_STANDING' });
+    const outcomes = await prisma.gameResult.findMany({ where: { sessionId } });
+    expect(outcomes.find((r) => r.userId === c.player.id)?.outcome).toBe('WIN');
+    expect(outcomes.filter((r) => r.outcome === 'FORFEIT')).toHaveLength(2);
+  });
+
+  it('lets a disconnected player resubscribe and recover the same board', async () => {
+    const { sessionId, tracked } = await startSession(2);
+    const guest = tracked[1]!;
+    const before = guest.state.last()!;
+    guest.player.socket.disconnect();
+
+    const { connectSocket } = await import('./support/harness');
+    const socket = await connectSocket(server.url, guest.player.auth.accessToken);
+    players.push({ ...guest.player, socket });
+    const sync = new EventRecorder<BingoStateSync>(socket, 'bingo:game:state');
+    await emitOk(socket, 'session:subscribe', { sessionId });
+    const recovered = await sync.next();
+    expect(recovered.private!.board).toEqual(before.private!.board);
+    expect(recovered.version).toBe(before.version);
+
+    const active = await guest.player.api.get('/api/sessions/active');
+    expect(active.body).toMatchObject({ id: sessionId, gameId: 'bingo' });
+    const outsider = await createPlayer(server);
+    players.push(outsider);
+    expect(await emitAck(outsider.socket, 'session:subscribe', { sessionId })).toMatchObject({
+      ok: false,
+      error: { code: 'NOT_A_PARTICIPANT' },
+    });
+  });
+});

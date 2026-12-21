@@ -1,0 +1,28 @@
+# Known issues and limits
+
+- **Single API instance.** Presence, the matchmaking queue, the per-session
+  mutex and deadline timers are in memory. Correctness under two instances is
+  still protected by DB row locks and versions, but presence/matchmaking would
+  split and timers would fire twice (the second is ignored as stale). Move them
+  to Redis before scaling out. The Socket.IO Redis adapter is already supported
+  (`REDIS_URL`).
+- **Timers after a crash** are re-armed on boot (`resumeActiveSessions`); an
+  overdue deadline fires immediately, so a long outage ends turns at once.
+- **Prisma back-relations.** Prisma requires the opposite side of a relation, so
+  `GameSession`/`GamePlayer` in `platform.prisma` list Bingo relation fields.
+  This is the only Bingo mention in platform code (schema only; the architecture
+  test scans TypeScript). Each new game adds its own back-relation lines.
+- **Client clock skew.** Countdown timers use the server's absolute deadline and
+  the browser clock; a skewed clock shows a slightly wrong countdown (the server
+  is authoritative).
+- **Spectators** are not supported (`supportedFeatures.spectators = false`);
+  `/play/:id` for a non-participant returns `NOT_A_PARTICIPANT`.
+- **No ESLint/Prettier config** yet; type checking and the architecture tests
+  are the enforced gates.
+- **Root `pnpm` scripts** call `pnpm`; without a global pnpm (or `corepack
+  enable`), use `scripts/*.ps1`, which call `corepack pnpm@9.15.9` directly.
+- **`db:reset`** runs `prisma migrate reset --force`. Prisma blocks it when run
+  by an AI agent without explicit user consent; run `scripts/reset-database.ps1`
+  yourself.
+- **Notifications** are kept forever (no retention job yet); invitations expire
+  after 15 minutes via a sweep job.

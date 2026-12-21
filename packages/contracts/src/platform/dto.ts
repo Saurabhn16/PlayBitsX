@@ -1,0 +1,303 @@
+/** REST and socket payload shapes shared by api and web. Dates are ISO strings. */
+
+export type PresenceStatus = 'online' | 'in_game' | 'offline';
+
+export interface UserSummary {
+  id: string;
+  username: string;
+  displayName: string;
+  avatarColor: string;
+}
+
+export interface CurrentUser extends UserSummary {
+  email: string;
+  bio: string | null;
+  createdAt: string;
+}
+
+export interface AuthResponse {
+  user: CurrentUser;
+  accessToken: string;
+  /** Seconds until the access token expires. */
+  expiresIn: number;
+}
+
+// ── Game catalog ────────────────────────────────────────────────────
+export interface GameFeaturesDto {
+  matchmaking: boolean;
+  invitations: boolean;
+  chat: boolean;
+  turnTimer: boolean;
+  rematch: boolean;
+  spectators: boolean;
+}
+
+export interface GameCatalogEntry {
+  id: string;
+  displayName: string;
+  description: string;
+  version: string;
+  minPlayers: number;
+  maxPlayers: number;
+  supportedFeatures: GameFeaturesDto;
+  defaultConfig: Record<string, unknown>;
+}
+
+// ── Rooms ───────────────────────────────────────────────────────────
+export type RoomStatus = 'LOBBY' | 'IN_GAME' | 'CLOSED';
+export type RoomVisibility = 'PUBLIC' | 'PRIVATE';
+export type RoomOrigin = 'CUSTOM' | 'MATCHMAKING';
+
+export interface RoomMemberDto {
+  user: UserSummary;
+  seat: number;
+  isReady: boolean;
+  isHost: boolean;
+  joinedAt: string;
+}
+
+export interface RoomDto {
+  id: string;
+  code: string;
+  gameId: string;
+  name: string;
+  hostId: string;
+  status: RoomStatus;
+  visibility: RoomVisibility;
+  origin: RoomOrigin;
+  minPlayers: number;
+  maxPlayers: number;
+  config: Record<string, unknown>;
+  members: RoomMemberDto[];
+  activeSessionId: string | null;
+  createdAt: string;
+}
+
+export interface RoomListItemDto {
+  id: string;
+  code: string;
+  gameId: string;
+  name: string;
+  host: UserSummary;
+  playerCount: number;
+  maxPlayers: number;
+  createdAt: string;
+}
+
+export interface RoomKickedPayload {
+  roomId: string;
+}
+
+// ── Sessions ────────────────────────────────────────────────────────
+export type SessionStatus = 'ACTIVE' | 'COMPLETED' | 'ABANDONED';
+export type GameOutcomeDto = 'WIN' | 'LOSS' | 'DRAW' | 'FORFEIT';
+
+export interface SessionPlayerDto {
+  user: UserSummary;
+  seat: number;
+  status: 'ACTIVE' | 'LEFT';
+}
+
+export interface SessionDto {
+  id: string;
+  roomId: string;
+  gameId: string;
+  gameVersion: string;
+  status: SessionStatus;
+  version: number;
+  config: Record<string, unknown>;
+  players: SessionPlayerDto[];
+  startedAt: string;
+  endedAt: string | null;
+}
+
+export interface SessionStartedPayload {
+  sessionId: string;
+  roomId: string;
+  gameId: string;
+}
+
+export interface SessionPlayerLeftPayload {
+  sessionId: string;
+  userId: string;
+}
+
+export interface StandingDto {
+  user: UserSummary;
+  placement: number;
+  outcome: GameOutcomeDto;
+  score: number;
+  stats: Record<string, unknown>;
+}
+
+export interface SessionEndedPayload {
+  sessionId: string;
+  roomId: string;
+  gameId: string;
+  endReason: string;
+  standings: StandingDto[];
+}
+
+/** Sent on the game's state event (e.g. `bingo:game:state`). */
+export interface GameStateSync<TPublic, TPrivate> {
+  sessionId: string;
+  gameId: string;
+  version: number;
+  public: TPublic;
+  /** null for viewers that are not seated players. */
+  private: TPrivate | null;
+}
+
+/** Envelope for every other outbound game event (e.g. `bingo:number:called`). */
+export interface GameEventEnvelope<T> {
+  sessionId: string;
+  gameId: string;
+  version: number;
+  data: T;
+}
+
+export interface GameActionAck {
+  version: number;
+  duplicate: boolean;
+}
+
+// ── Social ──────────────────────────────────────────────────────────
+export interface FriendDto {
+  user: UserSummary;
+  since: string;
+  presence: PresenceStatus;
+}
+
+export interface FriendRequestDto {
+  id: string;
+  from: UserSummary;
+  to: UserSummary;
+  createdAt: string;
+}
+
+export interface FriendsOverviewDto {
+  friends: FriendDto[];
+  incoming: FriendRequestDto[];
+  outgoing: FriendRequestDto[];
+}
+
+export interface PresenceUpdatePayload {
+  userId: string;
+  status: PresenceStatus;
+}
+
+export interface FriendRemovedPayload {
+  userId: string;
+}
+
+export interface NotificationDto {
+  id: string;
+  type: string;
+  title: string;
+  body: string;
+  data: Record<string, unknown>;
+  readAt: string | null;
+  createdAt: string;
+}
+
+export interface NotificationListDto {
+  items: NotificationDto[];
+  unreadCount: number;
+}
+
+export type InvitationStatus = 'PENDING' | 'ACCEPTED' | 'DECLINED' | 'CANCELLED' | 'EXPIRED';
+
+export interface InvitationDto {
+  id: string;
+  roomId: string;
+  roomCode: string;
+  roomName: string;
+  gameId: string;
+  inviter: UserSummary;
+  invitee: UserSummary;
+  status: InvitationStatus;
+  createdAt: string;
+  expiresAt: string;
+}
+
+// ── Matchmaking ─────────────────────────────────────────────────────
+export type MatchmakingStatusDto =
+  | { state: 'idle' }
+  | { state: 'queued'; gameId: string; playerCount: number; waiting: number; queuedAt: string };
+
+export interface MatchmakingMatchedPayload {
+  gameId: string;
+  roomId: string;
+  sessionId: string;
+}
+
+// ── Chat ────────────────────────────────────────────────────────────
+export interface ChatMessageDto {
+  id: string;
+  roomId: string;
+  user: UserSummary;
+  body: string;
+  createdAt: string;
+}
+
+// ── Profiles, leaderboards, history ─────────────────────────────────
+export interface PlayerGameStatsDto {
+  gameId: string;
+  gamesPlayed: number;
+  wins: number;
+  losses: number;
+  draws: number;
+  forfeits: number;
+  winRate: number;
+  currentWinStreak: number;
+  bestWinStreak: number;
+  lastPlayedAt: string | null;
+}
+
+export interface ProfileDto {
+  user: UserSummary;
+  bio: string | null;
+  memberSince: string;
+  presence: PresenceStatus;
+  stats: PlayerGameStatsDto[];
+  recentMatches: HistoryEntryDto[];
+}
+
+export interface LeaderboardEntryDto {
+  rank: number;
+  user: UserSummary;
+  gamesPlayed: number;
+  wins: number;
+  winRate: number;
+  bestWinStreak: number;
+}
+
+export interface LeaderboardDto {
+  gameId: string;
+  entries: LeaderboardEntryDto[];
+}
+
+export interface HistoryEntryDto {
+  sessionId: string;
+  gameId: string;
+  endedAt: string;
+  durationMs: number;
+  playerCount: number;
+  placement: number;
+  outcome: GameOutcomeDto;
+  score: number;
+  winners: UserSummary[];
+}
+
+export interface HistoryDetailDto {
+  sessionId: string;
+  roomId: string;
+  gameId: string;
+  gameVersion: string;
+  endReason: string;
+  startedAt: string;
+  endedAt: string;
+  durationMs: number;
+  standings: StandingDto[];
+  summary: Record<string, unknown>;
+}

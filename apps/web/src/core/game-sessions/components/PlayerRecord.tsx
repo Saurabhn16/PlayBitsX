@@ -4,10 +4,10 @@ import { useResource } from '../../../shared/hooks/use-resource';
 import { useGameModule } from '../game-modules';
 
 /**
- * The signed-in player's record for a game, read after a session ends (the
- * server updates stats in the same transaction that finishes the match).
+ * The signed-in player's record for a game. After a match, pass the session id
+ * so it re-reads (the server updates stats in the transaction that ends it).
  */
-export function PlayerRecord({ gameId, sessionId }: { gameId: string; sessionId: string }) {
+export function PlayerRecord({ gameId, sessionId }: { gameId: string; sessionId?: string }) {
   const me = useCurrentUser();
   const module = useGameModule(gameId);
   const profile = useResource(() => api.profiles.get(me.username), [me.username, sessionId]);

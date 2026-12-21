@@ -1,8 +1,9 @@
+import { lazy } from 'react';
 import { BINGO_GAME_ID } from '@bitlobby/contracts/games/bingo';
 import type { ClientGameModule } from '../../shared/game-module';
 import { BingoConfigFields } from './components/BingoConfigFields';
+import { BingoEmblem } from './components/BingoEmblem';
 import { BingoHistoryView } from './components/BingoHistoryView';
-import { BingoSessionView } from './pages/BingoSessionView';
 
 export const bingoClientModule: ClientGameModule = {
   id: BINGO_GAME_ID,
@@ -16,7 +17,9 @@ export const bingoClientModule: ClientGameModule = {
     'Run out of time and a random number is called for you.',
   ],
   scoreLabel: 'Most lines',
-  SessionView: BingoSessionView,
+  Emblem: BingoEmblem,
+  // Loaded when a game is opened, not with the app.
+  SessionView: lazy(() => import('./pages/BingoSessionView').then((m) => ({ default: m.BingoSessionView }))),
   ConfigFields: BingoConfigFields,
   HistoryView: BingoHistoryView,
 };

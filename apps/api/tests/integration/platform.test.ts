@@ -217,3 +217,13 @@ describe('catalog and profiles', () => {
     expect((await a.api.get('/api/leaderboards/unknown')).body.error.code).toBe('UNKNOWN_GAME');
   });
 });
+
+describe('server clock', () => {
+  it('answers clock:sync with the server time', async () => {
+    const player = await createPlayer(server, 'clock');
+    const before = Date.now();
+    const ack = await emitAck<{ now: number }>(player.socket, 'clock:sync', {});
+    expect(ack.ok && ack.data.now).toBeGreaterThanOrEqual(before);
+    expect(ack.ok && ack.data.now).toBeLessThanOrEqual(Date.now());
+  });
+});

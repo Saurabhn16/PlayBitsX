@@ -20,6 +20,7 @@ import { registerRoomSubscribers } from './core/rooms/rooms.service';
 import { roomsSocketModule } from './core/rooms/rooms.socket';
 import { registerInstalledGames } from './games';
 import { logger } from './infrastructure/logging/logger';
+import { clockSocketModule } from './infrastructure/socket/clock.socket';
 import { socketGateway } from './infrastructure/socket/socket.gateway';
 import { createSocketServer } from './infrastructure/socket/socket.server';
 import type { AppServer } from './infrastructure/socket/socket.types';
@@ -61,6 +62,7 @@ export async function startServer(options: { port?: number } = {}): Promise<Runn
       callsSocketModule,
       matchmakingSocketModule,
       gameSessionSocketModule,
+      clockSocketModule,
     ],
   });
 

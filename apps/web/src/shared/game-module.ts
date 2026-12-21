@@ -6,6 +6,30 @@ import type { CurrentUser, HistoryDetailDto, SessionDto } from '@bitlobby/contra
  * Game modules implement it; the platform renders it without knowing the game.
  * Game modules import only this file, shared/, infrastructure/ and contracts.
  */
+/** Layout every session view renders through; the platform supplies the implementation. */
+export interface GameShellProps {
+  gameId: string;
+  /** What is happening now, in a few words ("Your turn — roll"). */
+  title: ReactNode;
+  subtitle?: ReactNode;
+  /** Server deadline for the current turn or phase. */
+  deadline?: number | null;
+  /** Highlights the board and fires the your-turn alert. */
+  myTurn?: boolean;
+  headerActions?: ReactNode;
+  /** Live scoreboard: card on wide screens, strip on phones. */
+  scoreboard: { card: ReactNode; strip: ReactNode };
+  /** Result banner and record card, shown above the board when the game ends. */
+  banner?: ReactNode;
+  /** The board. */
+  children: ReactNode;
+  /** Under the board, e.g. revealed boards after the game. */
+  after?: ReactNode;
+  /** Game feed (moves, calls, guesses) and its tab name on phones. */
+  feed?: { label: string; content: ReactNode };
+  chat: ReactNode;
+}
+
 export interface GameSessionViewProps {
   session: SessionDto;
   me: CurrentUser;
@@ -19,6 +43,8 @@ export interface GameSessionViewProps {
   rematch: ReactNode;
   /** Platform card with the player's updated record for this game; null while playing. */
   playerStats: ReactNode;
+  /** Platform session layout: header, timer, live scoreboard, feed, chat and turn alerts. */
+  Shell: ComponentType<GameShellProps>;
 }
 
 export interface GameConfigFieldsProps {
@@ -39,6 +65,8 @@ export interface ClientGameModule {
   /** CSS colour used for accents on platform pages. */
   accent: string;
   rules: string[];
+  /** Small square artwork for the game catalog, drawn in `currentColor` (the accent). */
+  Emblem?: ComponentType<{ size: number }>;
   /** Label for a player's best single-match score on platform pages, e.g. "Most lines". */
   scoreLabel?: string;
   /** The whole in-game experience for a running or finished session. */

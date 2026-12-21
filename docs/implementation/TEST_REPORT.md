@@ -118,3 +118,24 @@ and run 2 had zero errors.
   - The phone layout has no horizontal overflow.
 - **Regressions:** the rematch/search browser suite still passes 4 / 4. The search's swapped-letter case (`bne_kk` → `ben_kk` first) is covered by integration.
 
+## Phase 0: platform for five games (2026-12-21)
+
+- **Unit and integration:**
+  - Web 32/32, including the architecture rules: the shell is injected, so games never import `core`.
+  - The new unit tests cover score ranking (ties, forfeits) and the clock offset.
+  - API unit 39/39. Integration 33/33, including a `clock:sync` test.
+  - SDK 7/7. Typecheck is clean, and the web build passes (the Bingo view is now its own 4.8 KB gzip chunk).
+- **Browser (Vite + API on the test DB): ✅ 7 / 7, no console errors**
+  - PlayBits appears in the header and the tab title.
+  - A catalog card opens the game sheet; it is in the URL, and Escape and Back close it.
+  - On phones the sheet is a full-width bottom sheet with no overflow.
+  - Alert settings persist after a reload.
+  - A device clock 1 hour fast still shows "2:00" for a 120 s timer.
+  - The phone shell keeps a half-typed chat message across tab switches.
+  - A hidden tab gets "● Your turn — PlayBits" when the turn arrives, and the title is restored when the tab is visible again.
+- **Regressions:** scoreboard suite 6/6 and rematch/search suite 4/4.
+- **Bugs found and fixed:**
+  - A lazy game view missed its first snapshot (decision 35).
+  - The catalog grid grew wider than a phone screen; the overflow check now compares against the layout width.
+  - Chrome logged a blocked `navigator.vibrate` on a tab that had never been tapped.
+

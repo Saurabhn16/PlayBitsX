@@ -7,6 +7,10 @@ export const PlatformEvents = {
     /** server → client: a friend's presence changed */
     update: 'presence:update',
   },
+  clock: {
+    /** client → server (ack `ClockSyncDto`): server time, for skew-free countdowns */
+    sync: 'clock:sync',
+  },
   friend: {
     requestReceived: 'friend:request:received',
     requestAccepted: 'friend:request:accepted',

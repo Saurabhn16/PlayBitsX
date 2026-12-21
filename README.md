@@ -34,6 +34,14 @@ With pnpm on PATH the root scripts work too: `pnpm dev`, `pnpm test`,
 Integration tests need `TEST_DATABASE_URL` (its database name must contain
 `test`); they apply migrations to it and truncate tables between tests.
 
+## Troubleshooting
+
+| Symptom | Fix |
+|---|---|
+| API logs `waiting for database at localhost:<port> - is Docker running?`, then `Cannot reach PostgreSQL`; login fails with "Can't reach the game server" | Docker Desktop is not running (common after a reboot). Start it, or just run `./scripts/dev.ps1`, which starts Docker and the database for you. |
+| `scripts/*.ps1` will not run ("running scripts is disabled") | `powershell -ExecutionPolicy Bypass -File scripts/dev.ps1` |
+| Port 5432 already in use | Set `POSTGRES_PORT` and the port in `DATABASE_URL` in `.env` (e.g. 5434). |
+
 ## Layout
 
 ```

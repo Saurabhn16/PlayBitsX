@@ -1,6 +1,6 @@
 import type { AuthResponse, CurrentUser, LoginInput, RegisterInput } from '@bitlobby/contracts';
 import { create } from 'zustand';
-import { configureAuth, request } from '../../infrastructure/api/http-client';
+import { ApiError, configureAuth, request } from '../../infrastructure/api/http-client';
 import { readJson, writeJson } from '../../infrastructure/storage/local-storage';
 import { connectSocket, disconnectSocket } from '../../infrastructure/socket/socket-client';
 import { resetAllStores } from '../../infrastructure/state/resettable';
@@ -30,8 +30,10 @@ function refreshSession(): Promise<string | null> {
       useAuthStore.getState().applySession(res);
       return res.accessToken;
     })
-    .catch(() => {
-      useAuthStore.getState().clearSession();
+    .catch((err: unknown) => {
+      // Server down: sign out locally but keep the hint so a reload can restore the session.
+      const unreachable = err instanceof ApiError && err.code === 'SERVER_UNAVAILABLE';
+      useAuthStore.getState().clearSession({ keepHint: unreachable });
       return null;
     })
     .finally(() => {
@@ -40,7 +42,7 @@ function refreshSession(): Promise<string | null> {
   return refreshing;
 }
 
-export const useAuthStore = create<AuthState & { applySession(res: AuthResponse): void; clearSession(): void }>(
+export const useAuthStore = create<AuthState & { applySession(res: AuthResponse): void; clearSession(options?: { keepHint?: boolean }): void }>(
   (set, get) => ({
     status: 'loading',
     user: null,
@@ -52,8 +54,8 @@ export const useAuthStore = create<AuthState & { applySession(res: AuthResponse)
       connectSocket(() => get().accessToken, refreshSession);
     },
 
-    clearSession() {
-      writeJson(SESSION_HINT_KEY, false);
+    clearSession(options) {
+      if (!options?.keepHint) writeJson(SESSION_HINT_KEY, false);
       disconnectSocket();
       resetAllStores();
       set({ status: 'anonymous', user: null, accessToken: null });

@@ -43,7 +43,7 @@ export function ProfilePage() {
                   ['Losses', s.losses],
                   ['Streak', s.currentWinStreak],
                   ['Best streak', s.bestWinStreak],
-                  [modules.get(s.gameId)?.scoreLabel ?? 'Best score', s.bestScore],
+                  modules.get(s.gameId)?.scoreLabel === null ? ['Draws', s.draws] : [modules.get(s.gameId)?.scoreLabel ?? 'Best score', s.bestScore],
                 ].map(([label, value]) => (
                   <div key={label}>
                     <dt className="text-[11px] uppercase text-muted">{label}</dt>

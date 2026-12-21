@@ -32,6 +32,16 @@
   - Server module with its own tables (game, players, append-only moves), auto board size (4×4 for 2 players, 5×5 for 3–4) or 3×3–7×7, extra turn on a box, safe-line timeouts, 3 timeouts forfeit.
   - SVG board with seat colours plus shapes, whole-board tap areas, optional tap-twice on phones (on by default from 6×6), arrow keys + Enter, a moves feed, results, record and a history replay.
   - Shared result banner and seat colours/shapes, used by Bingo too.
+- **Ludo, 2–4 players:**
+  - Server module with its own tables (game, players with token positions, append-only moves); host options for Quick game, three 6s, capture bonus, overshoot bounce and the turn timer; only-move auto-play; 3 timeouts forfeit.
+  - SVG board turned so your corner is bottom-left, tokens hop square by square, movable tokens pulse with a ghost of where they land, stacks are fanned out with a count; Space rolls and 1–4 move; a moves feed with captures; results, record ("Most captures") and the final board in history.
+- **Chess, 2 players:**
+  - Server module (chess.js rules, clocks from bullet to casual, 30 s first-move abort, draw offers, takebacks in casual games, resign, flag, insufficient-material draw), moves stored with a PGN in the summary.
+  - Board with original SVG pieces: tap-tap, drag, promotion picker, flip, legal-move dots, check and last-move highlights; server-synced clocks; captured pieces and material; a move list that shows earlier positions; typed moves (SAN); history with the final position and a PGN download.
+- **Draw & Guess, 3–10 players:**
+  - Server module: word choice from three (easy/medium/hard), letter hints, points for speed and for the drawer, close-guess hints, reveal, rotation of drawers by match; each turn's drawing saved once.
+  - Generic relay in the SDK and platform for the canvas (see decision 46); room chat turned off for the game.
+  - Canvas with 12 colours, 3 sizes, eraser, fill, undo and clear; word cards, masked word, guess feed, reveal card; a gallery of the game's drawings with PNG save, also in history.
 - **Live scoreboard:** ranked positions, B-I-N-G-O progress, rows/columns/diagonals, current caller, first caller in setup, offline players, numbers called.
 - **Results and stats:** match duration and numbers called on the result screen, the player's updated record, best score ("Most lines"), favourite opponent and head-to-head on profiles.
 - **Friend search:** search-as-you-type with typo-tolerant ranking; Add, Accept, Requested and Friends states in the results.

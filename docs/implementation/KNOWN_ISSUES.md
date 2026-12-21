@@ -40,3 +40,9 @@
   headless players timed out joining the call (20 s); it did not happen again in
   later runs. The cause was not found (likely local CPU load from five Chrome
   instances with fake media).
+
+- **Draw & Guess canvas buffer is in memory, on one API instance.** A late joiner
+  gets the current drawing from that buffer (`session:relay:sync`); with several
+  API instances it would need Redis. Saved drawings (in the database) are not affected.
+- **A Draw & Guess drawer who reloads mid-stroke** loses only the unsent part of
+  that stroke (at most 50 ms of drawing); the rest of the drawing is restored.

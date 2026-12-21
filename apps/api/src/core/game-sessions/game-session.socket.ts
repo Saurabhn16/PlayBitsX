@@ -2,11 +2,14 @@ import {
   ErrorCodes,
   GameActionEnvelopeSchema,
   PlatformEvents,
+  RelayEnvelopeSchema,
   SessionRefSchema,
+  type RelayMessageDto,
 } from '@bitlobby/contracts';
 import type { AnyGameDefinition, GameActionBase } from '@bitlobby/game-sdk';
 import { ZodError } from 'zod';
 import { onCommand } from '../../infrastructure/socket/socket.command';
+import { TokenBucket } from '../../infrastructure/socket/socket-rate-limiter';
 import type { AppSocket, SocketModule } from '../../infrastructure/socket/socket.types';
 import { channels } from '../../shared/constants/channels';
 import { AppError, Errors, zodIssues } from '../../shared/errors/app-error';
@@ -61,6 +64,37 @@ function registerGameEvents(socket: AppSocket, definition: AnyGameDefinition): v
   }
 }
 
+/** Relay messages are frequent: about 40 a second, at most 2 KB each. */
+const RELAY_MAX_BYTES = 2_048;
+const relayBuckets = new WeakMap<AppSocket, TokenBucket>();
+function relayBucket(socket: AppSocket): TokenBucket {
+  let bucket = relayBuckets.get(socket);
+  if (!bucket) relayBuckets.set(socket, (bucket = new TokenBucket(80, 40)));
+  return bucket;
+}
+
+/**
+ * Binds a game's relay events: checked and broadcast to the session without
+ * the action pipeline. Fire-and-forget; a refused message is dropped.
+ */
+function registerRelayEvents(socket: AppSocket, definition: AnyGameDefinition): void {
+  for (const [event, binding] of Object.entries(definition.relay?.events ?? {})) {
+    socket.on(event, async (raw: unknown) => {
+      try {
+        if (!relayBucket(socket).tryConsume() || JSON.stringify(raw ?? null).length > RELAY_MAX_BYTES) return;
+        const { sessionId, data } = RelayEnvelopeSchema.parse(raw);
+        const parsed = binding.parse(data);
+        const from = socket.data.user.id;
+        if (!(await gameSessionService.relay(sessionId, definition.id, event, from, parsed))) return;
+        const message: RelayMessageDto = { sessionId, event, from, data: parsed };
+        socket.to(channels.session(sessionId)).emit(event, message);
+      } catch {
+        // Malformed or unauthorised: dropped.
+      }
+    });
+  }
+}
+
 export const gameSessionSocketModule: SocketModule = {
   name: 'game-sessions',
   register(socket) {
@@ -82,6 +116,14 @@ export const gameSessionSocketModule: SocketModule = {
       return pushStateSync(socket, sessionId);
     });
 
-    for (const definition of gameRegistry.list()) registerGameEvents(socket, definition);
+    onCommand(socket, PlatformEvents.session.relaySync, async (raw) => {
+      const { sessionId } = validate(SessionRefSchema, raw);
+      return gameSessionService.relaySnapshot(sessionId, socket.data.user.id);
+    });
+
+    for (const definition of gameRegistry.list()) {
+      registerGameEvents(socket, definition);
+      registerRelayEvents(socket, definition);
+    }
   },
 };

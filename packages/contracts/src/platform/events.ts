@@ -41,6 +41,8 @@ export const PlatformEvents = {
     subscribe: 'session:subscribe',
     unsubscribe: 'session:unsubscribe',
     sync: 'session:sync',
+    /** The buffered relay messages of the current canvas (late joiners, reconnects). */
+    relaySync: 'session:relay:sync',
     started: 'session:started',
     playerLeft: 'session:player:left',
     /** A player's connection dropped or came back (presence, not game state). */

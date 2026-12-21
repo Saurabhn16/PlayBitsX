@@ -31,15 +31,10 @@ export function GameSessionPage() {
   const isPlayer = Boolean(session.data?.players.some((p) => p.user.id === me.id));
   useCallRoom(isPlayer ? roomId : undefined);
 
-  // Players' connections, kept live from presence; refreshed after our own reconnect.
+  // Players' connections, kept live from presence. Changes announced before we
+  // joined the session channel are missed, so the session is reloaded once joined.
   const [connection, setConnection] = useState<Record<string, boolean>>({});
-  const connects = useRef(0);
-  useOnConnect(() => {
-    if (connects.current++ > 0) {
-      setConnection({});
-      void session.reload();
-    }
-  });
+  const refreshPlayers = () => void session.reload().then(() => setConnection({}));
   useEffect(() => setConnection({}), [sessionId]);
   useSocketEvent<SessionPlayerConnectionPayload>(PlatformEvents.session.playerConnection, (e) => {
     if (e.sessionId === sessionId) setConnection((c) => ({ ...c, [e.userId]: e.connected }));
@@ -106,7 +101,7 @@ export function GameSessionPage() {
       />
       {/* After the view: inside the same Suspense boundary, this subscribes only once the
           (lazily loaded) game view is mounted and listening for the server's snapshot. */}
-      {roomId && <SessionSubscription sessionId={sessionId} roomId={roomId} />}
+      {roomId && <SessionSubscription sessionId={sessionId} roomId={roomId} onSubscribed={refreshPlayers} />}
     </Suspense>
   );
 }
@@ -115,9 +110,13 @@ export function GameSessionPage() {
  * Joins the session and room channels while mounted (and again after each reconnect).
  * The server answers a session subscribe with a state snapshot.
  */
-function SessionSubscription({ sessionId, roomId }: { sessionId: string; roomId: string }) {
+function SessionSubscription({ sessionId, roomId, onSubscribed }: { sessionId: string; roomId: string; onSubscribed(): void }) {
+  const subscribed = useRef(onSubscribed);
+  subscribed.current = onSubscribed;
   useOnConnect(() => {
-    void emitCommand(PlatformEvents.session.subscribe, { sessionId }).catch(() => undefined);
+    void emitCommand(PlatformEvents.session.subscribe, { sessionId })
+      .then(() => subscribed.current())
+      .catch(() => undefined);
     void emitCommand(PlatformEvents.room.subscribe, { roomId }).catch(() => undefined);
     return () => {
       void emitCommand(PlatformEvents.session.unsubscribe, { sessionId }).catch(() => undefined);

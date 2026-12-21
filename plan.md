@@ -1,14 +1,14 @@
 # PlayBits — 5-game plan and UI/UX design
 
-**Status:** agreed; Phase 0 live, Connect Square built · **Date:** 2026-12-21 · **Scope:** game lineup, platform work, per-game rules and design, roadmap
+**Status:** agreed; Phase 0 and Connect Square live; Ludo, Chess and Draw & Guess built · **Date:** 2026-12-22 · **Scope:** game lineup, platform work, per-game rules and design, roadmap
 
 | # | Game | Players | Game id | Status |
 |---|---|---|---|---|
 | 1 | Bingo | 2–5 | `bingo` | Live (scoreboard and stats in PR #4) |
-| 2 | Ludo | 2–4 | `ludo` | Planned |
-| 3 | Connect Square (Dots and Boxes) | 2–4 | `squares` | Built (branch `feature/connect-square`) |
-| 4 | Draw & Guess | 3–10 | `draw` | Planned |
-| 5 | Chess | 2 | `chess` | Planned |
+| 2 | Ludo | 2–4 | `ludo` | Built (branch `feature/remaining-games`) |
+| 3 | Connect Square (Dots and Boxes) | 2–4 | `squares` | Live (PR #6) |
+| 4 | Draw & Guess | 3–10 | `draw` | Built (branch `feature/remaining-games`) |
+| 5 | Chess | 2 | `chess` | Built (branch `feature/remaining-games`) |
 
 Connect Four is out of the lineup. Nothing for it exists in the code, so nothing needs removing.
 

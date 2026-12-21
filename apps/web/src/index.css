@@ -47,3 +47,29 @@ body {
     opacity: 0.35;
   }
 }
+
+/* Ludo die: tumbles for about 500 ms before showing the server's roll. */
+@keyframes tumble {
+  0% { transform: rotate(0deg) scale(0.9); }
+  40% { transform: rotate(200deg) scale(1.08); }
+  100% { transform: rotate(360deg) scale(1); }
+}
+.animate-tumble {
+  animation: tumble 500ms ease-out;
+}
+
+/* A token or piece that can move now. */
+@keyframes beckon {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.45; }
+}
+.animate-beckon {
+  animation: beckon 1s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-tumble,
+  .animate-beckon {
+    animation: none;
+  }
+}

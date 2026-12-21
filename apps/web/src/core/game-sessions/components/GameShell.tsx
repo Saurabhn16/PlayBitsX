@@ -68,7 +68,8 @@ export function GameShell(props: GameShellProps) {
     );
   }
 
-  const tabs = feed ? ([['feed', feed.label], ['chat', 'Chat']] as const) : null;
+  // Games that turn chat off (chat = null) show only their feed.
+  const tabs = feed && chat ? ([['feed', feed.label], ['chat', 'Chat']] as const) : null;
   return (
     <div className="space-y-4">
       {header}

@@ -1,0 +1,100 @@
+// ════════════════════════════════════════════════════════════════════
+// LUDO — game-owned tables. Written and read only by
+// src/games/ludo/ludo.repository.ts.
+// ════════════════════════════════════════════════════════════════════
+
+enum LudoPhase {
+  PLAYING
+  FINISHED
+}
+
+enum LudoTurnPhase {
+  ROLL
+  MOVE
+}
+
+enum LudoPlayerStatus {
+  ACTIVE
+  FINISHED
+  FORFEITED
+}
+
+enum LudoMoveKind {
+  PLAYER
+  ONLY_MOVE
+  TIMEOUT
+}
+
+/// Session-level Ludo state (one row per session)
+model LudoGame {
+  sessionId            String        @id
+  /// Version of the state shape; engine.restoreState migrates older rows
+  schemaVersion        Int           @default(1)
+  phase                LudoPhase
+  turnPhase            LudoTurnPhase
+  turnTimeLimitSeconds Int
+  quickGame            Boolean
+  threeSixes           Boolean
+  captureBonus         Boolean
+  overshootBounces     Boolean
+  /// Index (by seat order) of the player whose turn it is
+  turnIndex            Int           @default(0)
+  /// Roll waiting for a move (MOVE phase)
+  dice                 Int?
+  /// Sixes rolled in a row this turn
+  sixes                Int           @default(0)
+  /// When the server plays the only possible move
+  autoMoveAt           DateTime?
+  turnDeadlineAt       DateTime?
+  startedAt            DateTime
+  finishedAt           DateTime?
+  finishOrder          String[]
+  winnerIds            String[]
+  finishReason         String?
+
+  session GameSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+}
+
+model LudoPlayer {
+  sessionId           String
+  userId              String
+  seat                Int
+  /// 0 red, 1 green, 2 yellow, 3 blue
+  colour              Int
+  status              LudoPlayerStatus @default(ACTIVE)
+  /// Progress of each token: -1 base, 0..50 track, 51..55 home column, 56 home
+  tokens              Int[]
+  captures            Int              @default(0)
+  consecutiveTimeouts Int              @default(0)
+  finishedAt          DateTime?
+
+  player GamePlayer @relation(fields: [sessionId, userId], references: [sessionId, userId], onDelete: Cascade)
+
+  @@id([sessionId, userId])
+  @@index([sessionId, seat])
+}
+
+/// Every resolved roll, in order (append-only)
+model LudoMove {
+  sessionId String
+  /// 1-based move order
+  sequence  Int
+  playerId  String
+  roll      Int
+  /// Token moved; null when the roll moved nothing
+  token     Int?
+  fromPos   Int?
+  toPos     Int?
+  /// Tokens sent back to base: [{ playerId, token, from }]
+  captured  Json         @default("[]")
+  kind      LudoMoveKind @default(PLAYER)
+  /// NO_MOVE or THREE_SIXES when nothing moved
+  noMove    String?
+  bonus     Boolean      @default(false)
+  finished  Boolean      @default(false)
+  movedAt   DateTime     @default(now())
+
+  session GameSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  @@id([sessionId, sequence])
+}

@@ -1,3 +1,4 @@
+import { Suspense } from 'react';
 import { Link, useParams } from 'react-router';
 import type { GameOutcomeDto, HistoryEntryDto } from '@bitlobby/contracts';
 import { Avatar, Badge, Card, EmptyState, PageSpinner } from '../../../shared/components/ui';
@@ -80,7 +81,12 @@ export function MatchDetailPage() {
           ))}
         </div>
       </Card>
-      {HistoryView && <HistoryView detail={d} />}
+      {HistoryView && (
+        // Game history views may be loaded on demand.
+        <Suspense fallback={<PageSpinner />}>
+          <HistoryView detail={d} />
+        </Suspense>
+      )}
     </div>
   );
 }

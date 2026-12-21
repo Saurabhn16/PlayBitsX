@@ -24,7 +24,10 @@ export function ResultBanner({
   rows,
   rematch,
   backToRoom,
+  title,
 }: {
+  /** Overrides the heading, e.g. "Draw" or "Game aborted". */
+  title?: ReactNode;
   meId: string;
   winnerIds: readonly string[];
   subtitle: ReactNode;
@@ -44,7 +47,7 @@ export function ResultBanner({
     >
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
-          <p className="text-xl font-black sm:text-2xl">{iWon ? (winnerIds.length > 1 ? '🤝 Shared victory!' : '🏆 You won!') : 'Better luck next time'}</p>
+          <p className="text-xl font-black sm:text-2xl">{title ?? (iWon ? (winnerIds.length > 1 ? '🤝 Shared victory!' : '🏆 You won!') : 'Better luck next time')}</p>
           <p className="text-sm text-muted">{subtitle}</p>
           <p className="mt-1 text-xs text-muted" data-testid="match-summary">
             {summary}

@@ -7,7 +7,7 @@ import {
   type SessionStartedPayload,
 } from '@bitlobby/contracts';
 import type { AnyGameDefinition } from '@bitlobby/game-sdk';
-import type { GameActionAck, GameStateSync } from '@bitlobby/contracts';
+import type { GameActionAck, GameStateSync, RelaySyncDto } from '@bitlobby/contracts';
 import type { GamePlayer, GameSession, User } from '@prisma/client';
 import { Prisma, prisma, withTransaction } from '../../infrastructure/database/prisma';
 import { logger } from '../../infrastructure/logging/logger';
@@ -19,6 +19,7 @@ import { gameRegistry, parseGameConfig } from '../game-registry/game-registry';
 import { presenceService } from '../presence/presence.service';
 import { toUserSummary, userSummarySelect } from '../users/user.mapper';
 import { createGameContext } from './game-context';
+import { RelayHub } from './game-relay';
 import { GameRuntime, type RuntimeCommand, type RuntimeOutcome } from './game-runtime';
 import { buildStateSync, publishGameEvents, publishStateSync } from './game-session.publisher';
 
@@ -69,6 +70,7 @@ const STALE_DEADLINE_CODES = new Set<string>([ErrorCodes.STALE_STATE, ErrorCodes
 export class GameSessionService {
   private readonly runtime = new GameRuntime(gameRegistry);
   private readonly timers = new KeyedTimerScheduler();
+  private readonly relayHub = new RelayHub();
 
   /** Starts a session for every member of a lobby. `requestedBy` null = system (matchmaking). */
   /**
@@ -262,6 +264,41 @@ export class GameSessionService {
     }
   }
 
+  /**
+   * Accepts a relay message (e.g. a stroke) if the sender may send it now,
+   * buffering it for the current canvas. Nothing is written to the database.
+   */
+  async relay(sessionId: string, gameId: string, event: string, playerId: string, data: unknown): Promise<boolean> {
+    const entry = this.relayHub.get(sessionId) ?? (await this.loadRelay(sessionId));
+    if (!entry || entry.definition.id !== gameId) return false;
+    return this.relayHub.apply(sessionId, event, playerId, data);
+  }
+
+  /** The current canvas so far, for a player who joins late or reconnects. */
+  async relaySnapshot(sessionId: string, viewerId: string): Promise<RelaySyncDto> {
+    await this.assertParticipant(sessionId, viewerId);
+    if (!this.relayHub.get(sessionId)) await this.loadRelay(sessionId);
+    return this.relayHub.snapshot(sessionId);
+  }
+
+  private async loadRelay(sessionId: string) {
+    const { definition, state } = await this.loadSnapshot(sessionId);
+    if (!definition.relay) return undefined;
+    const players = await prisma.gamePlayer.findMany({ where: { sessionId }, select: { userId: true } });
+    this.relayHub.onState(definition, sessionId, state, players.map((p) => p.userId), definition.engine.isComplete(state));
+    return this.relayHub.get(sessionId);
+  }
+
+  /** Hands a closed canvas back to its game as a system action (e.g. to save the drawing). */
+  private archiveCanvas(definition: AnyGameDefinition, sessionId: string, state: unknown, participantIds: readonly string[], finished: boolean): void {
+    const closed = this.relayHub.onState(definition, sessionId, state, participantIds, finished);
+    const action = closed && definition.relay?.archive?.(closed.key, closed.messages);
+    if (!closed || !action) return;
+    void this.dispatch({ kind: 'action', sessionId, requestId: `relay:${closed.key}`, actor: { kind: 'system' }, action }).catch((err) => {
+      if (!(err instanceof AppError && STALE_DEADLINE_CODES.has(err.code))) logger.error({ err, sessionId }, 'saving relay canvas failed');
+    });
+  }
+
   stopTimers(): void {
     this.timers.cancelAll();
   }
@@ -295,6 +332,7 @@ export class GameSessionService {
 
     publishGameEvents(definition, session.id, version, state, outcome.events);
     publishStateSync(definition, session.id, version, state, participantIds);
+    if (definition.relay) this.archiveCanvas(definition, session.id, state, participantIds, Boolean(outcome.results));
 
     if (outcome.command.kind === 'leave') {
       const payload: SessionPlayerLeftPayload = { sessionId: session.id, userId: outcome.command.userId };

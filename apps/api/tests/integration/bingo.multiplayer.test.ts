@@ -207,7 +207,7 @@ describe('Bingo rooms and player management', () => {
     expect(full.body.error.code).toBe('ROOM_FULL');
 
     expect((await host.api.post('/api/rooms', { gameId: 'bingo', maxPlayers: 6 })).status).toBe(400);
-    expect((await host.api.post('/api/rooms', { gameId: 'chess' })).body.error.code).toBe('UNKNOWN_GAME');
+    expect((await host.api.post('/api/rooms', { gameId: 'checkers' })).body.error.code).toBe('UNKNOWN_GAME');
     expect((await host.api.post('/api/rooms', { gameId: 'bingo', config: { winningLines: 99 } })).status).toBe(400);
   });
 

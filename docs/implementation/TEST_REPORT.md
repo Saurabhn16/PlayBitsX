@@ -153,3 +153,20 @@ and run 2 had zero errors.
   - The catalog grid grew wider than a phone screen; the overflow check now compares against the layout width.
   - Chrome logged a blocked `navigator.vibrate` on a tab that had never been tapped.
 
+
+## Ludo, Chess, Draw & Guess (2026-12-22, branch `feature/remaining-games`)
+
+- **Unit and integration:**
+  - Engines: Ludo 16 tests (board geometry; a 6 to leave base, exact roll home or bounce; seating and first-roller rotation; passing when nothing can move; only-move auto-play and rolling again on a 6; waiting for a choice; a third 6; rejected actions; captures, safe squares and the bonus switch; full rankings and quick game; timeouts and forfeits; leaving; restore), Chess 11 tests (colours and the rematch swap; checkmate with standings and PGN; stalemate and threefold draws; illegal and out-of-turn moves; clocks start after both first moves, with increment; first-move abort with no result; loss on time unless the opponent cannot mate; draw offers; takebacks; resign and leave; restore), Draw & Guess 9 tests (word list; guess matching and close guesses; three private word choices; auto-pick and hints at 50% and 75%; scoring by time and order with the word kept secret; full rounds and the winner; drawer leaving and too few players; only the drawer draws and each drawing is saved; restore and per-viewer feed).
+  - Platform relay 2 tests (authorisation, buffering, undo/clear, archive on a new turn).
+  - Web helpers: Ludo board geometry 3, chess material/clock/move pairs 2, canvas undo semantics and flood fill 2.
+  - API unit 89/89, integration 42/42: full Ludo game through the real server; chess checkmate with history and PGN, draw offer and takeback; Draw & Guess with relayed strokes (a guesser's stroke dropped), `session:relay:sync`, wrong/correct guesses that never leak the word, the reveal, the saved drawing, room chat refused with `CHAT_DISABLED`, players leaving. Web 42/42 (architecture rules included), SDK 7/7, typecheck clean, build passes; each game view is its own chunk and chess.js loads only with chess.
+- **Browser (Vite + API on the test DB), no console errors:**
+  - **Ludo ✅ 7/7:** room settings (Quick game, timer) saved; 8 tokens on opposite corners; Space rolls; a full 2-player game, desktop mouse and keys 1–4 against phone taps (about 180 rolls); result, record ("Most captures"); no sideways scrolling on the phone; final board in history.
+  - **Chess ✅ 11/11:** 3+2 and host-plays-white saved; each side sees its own colour at the bottom, two clocks; tap-tap with legal-move dots; a draw offer shown and declined (and the offerer must wait); phone taps; a typed move (SAN); drag to mate (1. f3 e5 2. g4 Qh4#); clicking an earlier move shows that position; record shows Draws; history final position and PGN download (`1. f3 e5 2. g4 Qh4# 0-1`).
+  - **Draw & Guess ✅ 10/10 (3 players, one on a phone):** 2 rounds of 60 s saved; three word cards for the drawer only; no Chat tab; strokes, a fill and undo arrive live on both other screens; a wrong guess shown to all, a close guess only to the guesser; correct guesses scored without the word, then the reveal; 6 turns with every player drawing; gallery of 6 drawings with a PNG save; record ("Best score"); history gallery.
+- **Bugs found and fixed:**
+  - The guess feed's auto-scroll effect returned `scrollIntoView()`, which current Chrome makes return a Promise; React took it for a cleanup function and the page crashed on the first guess.
+  - A settings checkbox snapped back until the save returned (decision 49).
+  - A player could show as Offline to the others right after the game started (decision 50).
+  - The Bingo integration test used `chess` as its example of an unknown game.

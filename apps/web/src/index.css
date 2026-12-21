@@ -27,3 +27,23 @@ body {
 .animate-pop {
   animation: pop 280ms ease-out;
 }
+
+@keyframes call-bars {
+  0%,
+  100% {
+    transform: scaleY(0.3);
+  }
+  50% {
+    transform: scaleY(1);
+  }
+}
+
+@keyframes call-live {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.35;
+  }
+}

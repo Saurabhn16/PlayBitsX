@@ -221,10 +221,10 @@ class RoomsService {
   /** Leaving during a game forfeits the seat first. The last member closes the room. */
   async leave(userId: string, roomId: string): Promise<void> {
     await gameSessionService.leaveActiveSessionInRoom(roomId, userId);
-    const left = await withTransaction(async (tx) => {
+    const result = await withTransaction(async (tx) => {
       const room = await lockRoom(tx, roomId);
       const removed = await tx.roomMember.deleteMany({ where: { roomId, userId } });
-      if (removed.count === 0) return false;
+      if (removed.count === 0) return { left: false, closed: false };
       const remaining = await tx.roomMember.findMany({ where: { roomId }, orderBy: { joinedAt: 'asc' } });
       if (remaining.length === 0) {
         await tx.gameRoom.update({ where: { id: roomId }, data: { status: 'CLOSED', closedAt: new Date() } });
@@ -236,10 +236,13 @@ class RoomsService {
         await tx.gameRoom.update({ where: { id: roomId }, data: { hostId: remaining[0]!.userId } });
         await tx.roomMember.update({ where: { id: remaining[0]!.id }, data: { isReady: true } });
       }
-      return true;
+      return { left: true, closed: remaining.length === 0 };
     });
     socketGateway.leaveUser(userId, channels.room(roomId));
-    if (left) this.changed(roomId);
+    if (result.left) {
+      platformEvents.emit('room.memberRemoved', { roomId, userId, reason: 'LEFT', roomClosed: result.closed });
+      this.changed(roomId);
+    }
   }
 
   async setReady(userId: string, roomId: string, ready: boolean): Promise<RoomDto> {
@@ -295,6 +298,7 @@ class RoomsService {
     });
     socketGateway.leaveUser(userId, channels.room(roomId));
     socketGateway.toUser(userId, PlatformEvents.room.kicked, { roomId });
+    platformEvents.emit('room.memberRemoved', { roomId, userId, reason: 'KICKED', roomClosed: false });
     this.changed(roomId);
     return this.getDto(roomId);
   }

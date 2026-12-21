@@ -21,6 +21,42 @@ Headless Chrome drove the full flow at **phone 390×844 (touch)**, **tablet 820�
 - **Flow:** login → dashboard → Friends → account menu → notifications → lobby → a full 2-player game (by tap on touch sizes) → result → leaderboard → match detail.
 - **Result:** at every size, no page was wider than the screen (no sideways scrolling) and there were no console or page errors.
 
+## Audio/video calls (2026-12-21, branch `feature/audio-video-calls`)
+
+| Suite | Result |
+|---|---|
+| Typecheck, all 4 packages | ✅ clean |
+| Unit: game-sdk / API / web (web adds 14 call tests: geometry, audio prefs, speaker selection) | ✅ 7 / 35 / 28 |
+| API integration (adds `calls.test.ts`, 8 tests) | ✅ 24 / 24 |
+| Builds: `vite build` (main 462 kB, LiveKit chunk loaded on join), `tsup` bundle boots, `/api/calls/config` → enabled | ✅ |
+| Browser suite against a real LiveKit 1.9.0 server: headless Chrome with fake camera/mic, 2 + 5 + 2 players | ✅ 22 / 22 |
+
+**API integration (`calls.test.ts`)** covers:
+- Tokens: signed with the configured secret; one room only; minimal grants; TTL ≤ 600 s.
+- Refusals: non-member 403, anonymous 401, unknown room 404, closed room 409.
+- Presence: broadcast, idempotent joins, cleanup on disconnect, multi-tab.
+- Eviction: kicked and leaving members get `call:ended` and are removed from LiveKit; the LiveKit room is deleted when the room closes.
+- Gameplay isolation: joining or leaving a call leaves the game version unchanged; the call survives the game ending.
+
+**Browser suite (the 15 requested scenarios, plus extras):**
+- 2 players: real audio, speaking indicator, no video until enabled.
+- 5 players on desktop, laptop, tablet and phone: 4 remote audio elements each, 4 thumbnails, remote cameras rendered.
+- Mic toggle seen remotely.
+- Camera toggle: remote frames decoded; capture stops when turned off.
+- Volume 0–200%: Web Audio gain measured at 1.5 and 2.0.
+- Local mute leaves the other player's mic and hearing untouched; mute-all keeps per-player settings.
+- Drag across the board and release on a playable cell: game version unchanged. Then: corner docking, resize with aspect lock, max 560 / min 240, reset, persisted layout. A direct board click still plays.
+- Minimize (call continues; dragging the bubble does not restore it), compact, fullscreen, Esc.
+- Leave and rejoin with no duplicate audio.
+- Refresh auto-rejoins.
+- Network: signal drop while offline shows "Reconnecting" and recovers; a LiveKit outage (`docker pause`) recovers on both sides.
+- Duplicate tab ends the older tab's call.
+- Game ends (forfeit) with the call still connected.
+- Phone: compact above the tab bar, no overflow, touch drag, taps without zoom. Tablet: compact top-right. The panel covers no board cell on desktop, laptop or tablet.
+- Unauthorized: outsider 403, anonymous 401, forged token rejected by LiveKit, no join button for outsiders.
+- Cleanup: no audio/video elements or session left; LiveKit participant removed. Leaving the room ends the call server-side, and an ex-member cannot rejoin; closing the room deletes the LiveKit room.
+- Microphone permission denied: user stays in the call, listen-only, with a message.
+
 ## Integration coverage
 
 - **Bingo 2 and 5 players:** full games end to end, results, history and stats recorded.

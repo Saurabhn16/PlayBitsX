@@ -4,6 +4,7 @@ import express, { type Express } from 'express';
 import helmet from 'helmet';
 import { env } from './config/env';
 import { authRoutes } from './core/auth/auth.routes';
+import { callRoutes } from './core/calls/calls.routes';
 import { chatRoutes } from './core/chat/chat.routes';
 import { friendRoutes } from './core/friends/friends.routes';
 import { gameRoutes } from './core/game-registry/games.routes';
@@ -48,6 +49,7 @@ export function createApp(): Express {
   app.use('/api/rooms', roomRoutes());
   app.use('/api/sessions', sessionRoutes());
   app.use('/api/chat', chatRoutes());
+  app.use('/api/calls', callRoutes());
   app.use('/api/leaderboards', leaderboardRoutes());
   app.use('/api/history', historyRoutes());
 

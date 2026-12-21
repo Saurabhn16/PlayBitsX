@@ -301,3 +301,37 @@ export interface HistoryDetailDto {
   standings: StandingDto[];
   summary: Record<string, unknown>;
 }
+
+// ── Audio/video calls (LiveKit) ─────────────────────────────────────
+export interface CallConfigDto {
+  enabled: boolean;
+}
+
+/** Short-lived LiveKit credentials for one game room's call. */
+export interface CallTokenDto {
+  /** LiveKit server URL the browser connects to. */
+  url: string;
+  token: string;
+  roomName: string;
+  /** LiveKit participant identity (the user id). */
+  identity: string;
+  expiresAt: string;
+}
+
+/** JSON stored in each LiveKit participant's metadata. */
+export interface CallParticipantMetadata {
+  username: string;
+  avatarColor: string;
+}
+
+export interface CallStateDto {
+  roomId: string;
+  participantIds: string[];
+}
+
+export type CallEndedReason = 'LEFT_ROOM' | 'KICKED' | 'ROOM_CLOSED';
+
+export interface CallEndedPayload {
+  roomId: string;
+  reason: CallEndedReason;
+}

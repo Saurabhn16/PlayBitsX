@@ -1,4 +1,6 @@
 import { createServer, type Server as HttpServer } from 'node:http';
+import { registerCallSubscribers } from './core/calls/calls.service';
+import { callsSocketModule } from './core/calls/calls.socket';
 import type { AddressInfo } from 'node:net';
 import { createApp } from './app';
 import { env } from './config/env';
@@ -33,6 +35,7 @@ export function bootstrapPlatform(): void {
   registerFriendsSubscribers();
   registerRoomSubscribers();
   registerNotificationSubscribers();
+  registerCallSubscribers();
 }
 
 export interface RunningServer {
@@ -49,7 +52,14 @@ export async function startServer(options: { port?: number } = {}): Promise<Runn
     corsOrigin: env.CORS_ORIGIN,
     redisUrl: env.REDIS_URL,
     authenticate: verifyAccessToken,
-    modules: [presenceSocketModule, roomsSocketModule, chatSocketModule, matchmakingSocketModule, gameSessionSocketModule],
+    modules: [
+      presenceSocketModule,
+      roomsSocketModule,
+      chatSocketModule,
+      callsSocketModule,
+      matchmakingSocketModule,
+      gameSessionSocketModule,
+    ],
   });
 
   await new Promise<void>((resolve) => httpServer.listen(options.port ?? env.PORT, resolve));

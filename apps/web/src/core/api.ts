@@ -1,4 +1,6 @@
 import type {
+  CallConfigDto,
+  CallTokenDto,
   ChatMessageDto,
   CreateRoomInput,
   CurrentUser,
@@ -76,5 +78,9 @@ export const api = {
   history: {
     list: () => http.get<HistoryEntryDto[]>('/api/history'),
     detail: (sessionId: string) => http.get<HistoryDetailDto>(`/api/history/${sessionId}`),
+  },
+  calls: {
+    config: () => http.get<CallConfigDto>('/api/calls/config'),
+    token: (roomId: string) => http.post<CallTokenDto>(`/api/calls/rooms/${roomId}/token`),
   },
 };

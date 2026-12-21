@@ -17,6 +17,18 @@ services:
       timeout: 3s
       retries: 20
 
+  # Media server for in-game audio/video calls. Dev mode uses the public
+  # development key pair (devkey / secret) - never use it in production.
+  # LIVEKIT_NODE_IP must be an address browsers can reach (127.0.0.1 for this
+  # machine; your LAN IP to test from phones on the same network).
+  livekit:
+    image: livekit/livekit-server:v1.9.0
+    command: --dev --bind 0.0.0.0 --node-ip ${LIVEKIT_NODE_IP:-127.0.0.1}
+    ports:
+      - "7880:7880"
+      - "7881:7881"
+      - "7882:7882/udp"
+
   redis:
     image: redis:7-alpine
     profiles: ["scale"]
@@ -36,9 +48,15 @@ services:
       CORS_ORIGIN: http://localhost:8080
       COOKIE_SECURE: "false"
       TRUST_PROXY: "true"
+      LIVEKIT_URL: ${LIVEKIT_URL:-ws://localhost:7880}
+      LIVEKIT_API_URL: http://livekit:7880
+      LIVEKIT_API_KEY: ${LIVEKIT_API_KEY:-devkey}
+      LIVEKIT_API_SECRET: ${LIVEKIT_API_SECRET:-secret}
     depends_on:
       postgres:
         condition: service_healthy
+      livekit:
+        condition: service_started
     ports:
       - "4000:4000"
 

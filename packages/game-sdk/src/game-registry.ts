@@ -12,6 +12,7 @@ const RESERVED_IDS = new Set([
   'room',
   'session',
   'chat',
+  'call',
   'platform',
 ]);
 

@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { callsService } from '../../../src/core/calls/calls.service';
 import type { Ack, AuthResponse, RoomDto } from '@bitlobby/contracts';
 import { io as connect, type Socket } from 'socket.io-client';
 import { matchmakingService } from '../../../src/core/matchmaking/matchmaking.service';
@@ -21,6 +22,7 @@ export async function resetDatabase(): Promise<void> {
   }
   presenceService.reset();
   matchmakingService.reset();
+  callsService.reset();
 }
 
 export interface HttpResult<T = any> {

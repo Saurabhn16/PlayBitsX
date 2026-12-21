@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type ComponentType, type SVGProps } from 'react';
+import { CallDock } from '../../core/calls/components/CallDock';
 import { Link, NavLink, Outlet, useLocation } from 'react-router';
 import { useAuthStore, useCurrentUser } from '../../core/auth/auth.store';
 import { FriendsPanel } from '../../core/friends/components/FriendsPanel';
@@ -57,7 +58,7 @@ export function AppLayout() {
 
   return (
     <div className="min-h-full">
-      <header className="sticky top-0 z-30 border-b border-line bg-[#0b1020]/85 pt-[env(safe-area-inset-top)] backdrop-blur">
+      <header data-app-header className="sticky top-0 z-30 border-b border-line bg-[#0b1020]/85 pt-[env(safe-area-inset-top)] backdrop-blur">
         <div className="mx-auto flex h-14 max-w-7xl items-center gap-3 px-3 sm:gap-6 sm:px-4">
           <Link to={routes.home} className="flex shrink-0 items-center gap-2 font-black tracking-tight">
             <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-gradient-to-br from-indigo-500 to-violet-600 text-sm text-white">
@@ -107,6 +108,7 @@ export function AppLayout() {
       </div>
 
       <MobileTabBar badgeFor={badgeFor} />
+      <CallDock />
     </div>
   );
 }
@@ -115,6 +117,7 @@ function MobileTabBar({ badgeFor }: { badgeFor(item: NavItem): number }) {
   return (
     <nav
       aria-label="Main"
+      data-app-tabbar
       className="fixed inset-x-0 bottom-0 z-30 border-t border-line bg-[#0b1020]/95 pb-[env(safe-area-inset-bottom)] backdrop-blur md:hidden"
     >
       <div className="grid grid-cols-4">

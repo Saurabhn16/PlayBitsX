@@ -26,3 +26,17 @@
   yourself.
 - **Notifications** are kept forever (no retention job yet); invitations expire
   after 15 minutes via a sweep job.
+- **Call presence is in memory** (like presence and matchmaking): with several API
+  instances, the "N in call" count would only reflect one of them. LiveKit itself
+  stays correct, and token issuing is stateless.
+- **Calls on phones over the LAN** need HTTPS (browsers block camera and microphone
+  on plain-HTTP non-localhost origins) and a reachable `LIVEKIT_NODE_IP`. The dev
+  LiveKit server uses the public dev key pair; never expose it to the internet.
+- **Audio output selection** appears only where the browser supports
+  `AudioContext.setSinkId` (Chromium); Safari and Firefox play through the system default.
+- **Screen sharing** is offered only where `getDisplayMedia` exists, so it is hidden
+  on most phones.
+- **One flaky observation:** in one of about ten full browser runs, one of five
+  headless players timed out joining the call (20 s); it did not happen again in
+  later runs. The cause was not found (likely local CPU load from five Chrome
+  instances with fake media).

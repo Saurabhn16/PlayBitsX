@@ -12,6 +12,7 @@ import { ChatPanel } from '../../chat/components/ChatPanel';
 import { useGameModule } from '../../game-sessions/game-modules';
 import { InviteFriends } from '../../invitations/components/Invitations';
 import { useRoomChannel } from '../use-room-channel';
+import { useCallRoom } from '../../calls/use-call-room';
 
 export function RoomLobbyPage() {
   const { roomId = '' } = useParams();
@@ -20,6 +21,8 @@ export function RoomLobbyPage() {
   const [error, setError] = useState<string | null>(null);
   const { room, setRoom } = useRoomChannel(roomId, (err) => setError(err.message));
   const module = useGameModule(room?.gameId);
+  const isMember = Boolean(room?.members.some((m) => m.user.id === me.id));
+  useCallRoom(isMember && room?.status !== 'CLOSED' ? roomId : undefined);
   const [busy, setBusy] = useState<string | null>(null);
 
   async function run(key: string, action: () => Promise<RoomDto | unknown>) {

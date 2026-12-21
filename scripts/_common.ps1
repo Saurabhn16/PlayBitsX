@@ -33,9 +33,9 @@ function Start-Database {
       Start-Sleep -Seconds 3
     }
   }
-  docker compose up -d --wait postgres
+  docker compose up -d --wait postgres livekit
   if ($LASTEXITCODE) {
-    Write-Host 'Could not start the Postgres container (see the output above).' -ForegroundColor Red
+    Write-Host 'Could not start the Postgres or LiveKit container (see the output above).' -ForegroundColor Red
     exit $LASTEXITCODE
   }
 }

@@ -18,6 +18,10 @@
   - session view with board, shuffle, host start, turn countdown, hints, players, call history, feed, results and revealed boards;
   - lobby config fields and history view.
 - **Responsive UI:** phone (< 768px) bottom tab bar + account menu + Friends page, full-width notification sheet and toasts, scrollable leaderboard, compact Bingo player strip and tighter board; tablet/desktop top nav; friends sidebar from 2xl.
+- **Audio/video calls (branch `feature/audio-video-calls`):**
+  - **Server and contracts:** LiveKit dev server in compose; API token endpoint with membership checks; `call:*` presence events; eviction on leave, kick or room close.
+  - **Floating call panel:** expanded, compact, minimized and fullscreen modes; drag, resize, corner docking and reset; per-player 0–200% volume, local mute and mute-all; output device; screen share.
+  - **Connection handling:** reconnect and auto-rejoin, rejoin after a page refresh, duplicate-tab handling, permission errors.
 - **Tests:** engine/board/module/registry unit tests, API and web architecture tests, multiplayer/concurrency/platform integration tests, web store and utility tests.
 - **Delivery:** Dockerfiles (api runs `migrate deploy` then starts; web is nginx with an API proxy), compose profiles, CI workflow, PowerShell scripts.
 
@@ -41,4 +45,5 @@
 
 - Redis-backed presence/matchmaking/locks/timers for multi-instance deploys.
 - Rematch button in the result view (feature flag `rematch` is declared; today "Back to room" + start).
-- Lint config, Playwright e2e in CI (a local headless-Chrome drive script was used for verification).
+- Lint config, Playwright e2e in CI (local headless-Chrome scripts were used for verification, including the call suite against a real LiveKit server).
+- Calls: a TURN server (LiveKit Cloud or `turn` config) for players behind strict NATs; Redis-backed call presence for multi-instance deploys.

@@ -1,6 +1,7 @@
 import type { Ack } from '@bitlobby/contracts';
 import { io, type Socket } from 'socket.io-client';
 import { create } from 'zustand';
+import { syncServerClock } from './server-clock';
 import { ApiError } from '../api/http-client';
 
 // The socket may live on another origin than the HTTP API (e.g. HTTP proxied by the host,
@@ -27,7 +28,10 @@ export function connectSocket(getToken: () => string | null, refresh: () => Prom
     auth: (cb) => cb({ token: getToken() }),
     transports: ['websocket', 'polling'],
   });
-  socket.on('connect', () => useSocketStore.setState({ connected: true }));
+  socket.on('connect', () => {
+    useSocketStore.setState({ connected: true });
+    void syncServerClock(socket);
+  });
   socket.on('disconnect', () => useSocketStore.setState({ connected: false }));
   socket.on('connect_error', async (err) => {
     if (err.message !== 'UNAUTHORIZED') return;

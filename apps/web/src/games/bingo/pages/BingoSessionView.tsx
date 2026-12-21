@@ -1,32 +1,43 @@
-import { useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { ErrorCodes, type UserSummary } from '@bitlobby/contracts';
 import type { BingoPublicState } from '@bitlobby/contracts/games/bingo';
 import { ApiError, errorMessage } from '../../../infrastructure/api/http-client';
-import { useSocketStore } from '../../../infrastructure/socket/socket-client';
+import { playSound } from '../../../shared/audio/sounds';
 import { toast } from '../../../shared/components/toast';
 import { Avatar, Badge, Button, Card, PageSpinner } from '../../../shared/components/ui';
 import type { GameSessionViewProps } from '../../../shared/game-module';
-import { useCountdown } from '../../../shared/hooks/use-countdown';
 import { cn, ordinal } from '../../../shared/utilities/format';
 import { BingoBoard } from '../components/BingoBoard';
 import { CallHistory } from '../components/CallHistory';
-import { PlayerPanel, PlayerStrip } from '../components/PlayerPanel';
+import { bingoScoreboard } from '../components/PlayerPanel';
 import { useBingoSession } from '../hooks/use-bingo-session';
 import { bingoSocket } from '../services/bingo.socket';
 import { useBingoStore } from '../stores/bingo.store';
 import { bestCalls, calledNumbers, completedLines } from '../utilities/lines';
 
-export function BingoSessionView({ session, me, chat, leave, backToRoom, rematch, playerStats }: GameSessionViewProps) {
+export function BingoSessionView({ session, me, chat, leave, backToRoom, rematch, playerStats, Shell }: GameSessionViewProps) {
   useBingoSession(session);
   const { sync, lastCall, feed } = useBingoStore();
-  const connected = useSocketStore((s) => s.connected);
   const [pending, setPending] = useState<string | null>(null);
   const [showHints, setShowHints] = useState(true);
-  const countdown = useCountdown(sync?.public.phaseDeadlineAt ?? null);
 
   const called = useMemo(() => calledNumbers(sync?.public.calls ?? []), [sync?.public.calls]);
   const board = sync?.private?.board ?? null;
   const hints = useMemo(() => (board && showHints ? bestCalls(board, called) : undefined), [board, called, showHints]);
+
+  // Sounds for things other players do; my own turn chime comes from the shell.
+  const lastNumber = lastCall?.number ?? null;
+  useEffect(() => {
+    if (lastNumber !== null) playSound('call');
+  }, [lastNumber]);
+  const phase = sync?.public.phase;
+  const won = sync ? sync.public.winnerIds.includes(me.id) : false;
+  // Only a game that finishes while watching it; not one opened after it ended.
+  const previousPhase = useRef(phase);
+  useEffect(() => {
+    if (phase === 'FINISHED' && previousPhase.current && previousPhase.current !== 'FINISHED') playSound(won ? 'win' : 'lose');
+    previousPhase.current = phase;
+  }, [phase, won]);
 
   if (!sync) return <PageSpinner />;
 
@@ -52,106 +63,51 @@ export function BingoSessionView({ session, me, chat, leave, backToRoom, rematch
   }
 
   return (
-    <div className="grid gap-4 sm:gap-6 lg:grid-cols-[1fr_340px]">
-      <div className="space-y-4 sm:space-y-5">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <p className="text-xs font-semibold uppercase tracking-widest text-amber-300">Bingo</p>
-            <h1 className="text-lg font-bold sm:text-xl">
-              {state.phase === 'SETUP' && 'Arrange your board'}
-              {state.phase === 'PLAYING' && (myTurn ? 'Your turn — call a number' : `${current?.displayName ?? '…'} is calling`)}
-              {state.phase === 'FINISHED' && 'Game over'}
-            </h1>
-            {state.phase === 'SETUP' && state.startingPlayerId && (
-              <p className="text-xs text-muted" data-testid="first-caller">
-                {state.startingPlayerId === me.id ? 'You call first' : `${users.get(state.startingPlayerId)?.displayName ?? '…'} calls first`}
-              </p>
-            )}
-          </div>
-          <div className="flex items-center gap-2">
-            {!connected && <Badge tone="warn">Reconnecting…</Badge>}
-            {countdown !== null && state.phase !== 'FINISHED' && (
-              <span
-                className={cn(
-                  'rounded-lg px-3 py-1.5 font-mono text-lg font-bold tabular-nums',
-                  countdown <= 5 ? 'bg-rose-500/20 text-rose-200' : 'bg-surface-2 text-ink',
-                )}
-              >
-                {countdown}s
-              </span>
-            )}
-            {state.phase !== 'FINISHED' && meActive && (
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={() => {
-                  if (window.confirm('Leave the game? You will forfeit.')) void leave();
-                }}
-              >
-                Forfeit
-              </Button>
-            )}
-          </div>
-        </div>
-
-        <div className="lg:hidden">
-          <PlayerStrip state={state} session={session} meId={me.id} />
-        </div>
-
-        {state.phase === 'FINISHED' && <ResultBanner state={state} meId={me.id} users={users} backToRoom={backToRoom} rematch={rematch} />}
-        {state.phase === 'FINISHED' && playerStats}
-
-        <Card className="flex flex-col items-center gap-4 sm:gap-5">
-          {board ? (
-            <BingoBoard
-              board={board}
-              called={called}
-              completedLineIds={mine?.completedLineIds ?? completedLines(board, called)}
-              winningLines={state.config.winningLines}
-              selectable={myTurn && !pending}
-              onSelect={(n) => act('call', () => bingoSocket.callNumber(session.id, n, sync.version))}
-              lastCalled={lastCall?.number ?? state.calls.at(-1)?.number ?? null}
-              hints={hints}
-            />
-          ) : (
-            <p className="text-sm text-muted">You are spectating this game.</p>
-          )}
-
-          {state.phase === 'SETUP' && mine && (
-            <div className="flex flex-wrap items-center justify-center gap-3">
-              <Button
-                variant="secondary"
-                busy={pending === 'shuffle'}
-                disabled={mine.shufflesRemaining <= 0}
-                onClick={() => act('shuffle', () => bingoSocket.shuffle(session.id))}
-              >
-                🔀 Shuffle ({mine.shufflesRemaining} left)
-              </Button>
-              {isHost ? (
-                <Button busy={pending === 'start'} onClick={() => act('start', () => bingoSocket.start(session.id))}>
-                  Start calling
-                </Button>
-              ) : (
-                <span className="text-sm text-muted">Waiting for the host to start…</span>
-              )}
-            </div>
-          )}
-
-          {state.phase === 'PLAYING' && (
-            <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-2 text-sm text-muted">
-              <span>
-                Goal: <b className="text-ink">{state.config.winningLines}</b> lines · you have{' '}
-                <b className="text-amber-300">{mine?.completedLineIds.length ?? 0}</b>
-              </span>
-              <label className="flex items-center gap-1.5">
-                <input type="checkbox" checked={showHints} onChange={(e) => setShowHints(e.target.checked)} /> Hints
-              </label>
-            </div>
-          )}
-          {mine?.status === 'FORFEITED' && state.phase !== 'FINISHED' && <Badge tone="bad">You forfeited this game</Badge>}
-        </Card>
-
-        {state.phase === 'FINISHED' && state.revealedBoards && (
+    <Shell
+      gameId={session.gameId}
+      title={
+        <>
+          {state.phase === 'SETUP' && 'Arrange your board'}
+          {state.phase === 'PLAYING' && (myTurn ? 'Your turn — call a number' : `${current?.displayName ?? '…'} is calling`)}
+          {state.phase === 'FINISHED' && 'Game over'}
+        </>
+      }
+      subtitle={
+        state.phase === 'SETUP' &&
+        state.startingPlayerId && (
+          <p className="text-xs text-muted" data-testid="first-caller">
+            {state.startingPlayerId === me.id ? 'You call first' : `${users.get(state.startingPlayerId)?.displayName ?? '…'} calls first`}
+          </p>
+        )
+      }
+      deadline={state.phase === 'FINISHED' ? null : (state.phaseDeadlineAt ?? null)}
+      myTurn={myTurn}
+      headerActions={
+        state.phase !== 'FINISHED' &&
+        meActive && (
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() => {
+              if (window.confirm('Leave the game? You will forfeit.')) void leave();
+            }}
+          >
+            Forfeit
+          </Button>
+        )
+      }
+      scoreboard={bingoScoreboard(state, session, me.id)}
+      banner={
+        state.phase === 'FINISHED' && (
+          <>
+            <ResultBanner state={state} meId={me.id} users={users} backToRoom={backToRoom} rematch={rematch} />
+            {playerStats}
+          </>
+        )
+      }
+      after={
+        state.phase === 'FINISHED' &&
+        state.revealedBoards && (
           <Card title="Everyone's boards">
             <div className="grid grid-cols-2 gap-4 sm:gap-6 xl:grid-cols-3">
               {state.players
@@ -167,17 +123,61 @@ export function BingoSessionView({ session, me, chat, leave, backToRoom, rematch
                 })}
             </div>
           </Card>
+        )
+      }
+      feed={{ label: 'Called numbers', content: <CallHistory calls={state.calls} feed={feed} /> }}
+      chat={chat}
+    >
+      <Card className="flex flex-col items-center gap-4 sm:gap-5">
+        {board ? (
+          <BingoBoard
+            board={board}
+            called={called}
+            completedLineIds={mine?.completedLineIds ?? completedLines(board, called)}
+            winningLines={state.config.winningLines}
+            selectable={myTurn && !pending}
+            onSelect={(n) => act('call', () => bingoSocket.callNumber(session.id, n, sync.version))}
+            lastCalled={lastCall?.number ?? state.calls.at(-1)?.number ?? null}
+            hints={hints}
+          />
+        ) : (
+          <p className="text-sm text-muted">You are spectating this game.</p>
         )}
-      </div>
 
-      <div className="space-y-4 sm:space-y-5">
-        <div className="hidden lg:block">
-          <PlayerPanel state={state} session={session} meId={me.id} />
-        </div>
-        <CallHistory calls={state.calls} feed={feed} />
-        {chat}
-      </div>
-    </div>
+        {state.phase === 'SETUP' && mine && (
+          <div className="flex flex-wrap items-center justify-center gap-3">
+            <Button
+              variant="secondary"
+              busy={pending === 'shuffle'}
+              disabled={mine.shufflesRemaining <= 0}
+              onClick={() => act('shuffle', () => bingoSocket.shuffle(session.id))}
+            >
+              🔀 Shuffle ({mine.shufflesRemaining} left)
+            </Button>
+            {isHost ? (
+              <Button busy={pending === 'start'} onClick={() => act('start', () => bingoSocket.start(session.id))}>
+                Start calling
+              </Button>
+            ) : (
+              <span className="text-sm text-muted">Waiting for the host to start…</span>
+            )}
+          </div>
+        )}
+
+        {state.phase === 'PLAYING' && (
+          <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-2 text-sm text-muted">
+            <span>
+              Goal: <b className="text-ink">{state.config.winningLines}</b> lines · you have{' '}
+              <b className="text-amber-300">{mine?.completedLineIds.length ?? 0}</b>
+            </span>
+            <label className="flex items-center gap-1.5">
+              <input type="checkbox" checked={showHints} onChange={(e) => setShowHints(e.target.checked)} /> Hints
+            </label>
+          </div>
+        )}
+        {mine?.status === 'FORFEITED' && state.phase !== 'FINISHED' && <Badge tone="bad">You forfeited this game</Badge>}
+      </Card>
+    </Shell>
   );
 }
 

@@ -109,6 +109,11 @@ export interface SessionPlayerDto {
   connected: boolean;
 }
 
+/** Server epoch milliseconds at the moment the server answered. */
+export interface ClockSyncDto {
+  now: number;
+}
+
 export interface SessionPlayerConnectionPayload {
   sessionId: string;
   userId: string;

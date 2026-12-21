@@ -9,6 +9,7 @@ import { DEFAULT_AUDIO_PREF, withMuteToggled, withVolume, type ParticipantAudioP
 import { type PanelLayoutState, defaultPanelLayout, type PanelMode, type Placement, type SizedMode } from './call-panel.geometry';
 import type { CallParticipant } from './call-participants';
 import type { CallSession, MediaKind } from './call-session';
+import { setSoundDucking } from '../../shared/audio/sounds';
 import { supportsCalls } from './call-support';
 
 export type CallStatus = 'idle' | 'connecting' | 'connected' | 'reconnecting';
@@ -388,3 +389,6 @@ registerReset(() => {
   writeSession(LAYOUT_KEY, null);
   useCallStore.setState({ enabled: null, contextRoomId: null, presence: null, audioPrefs: {}, allMuted: false });
 });
+
+// Game sounds play quieter while the player is on a call.
+setSoundDucking(() => useCallStore.getState().status === 'connected');

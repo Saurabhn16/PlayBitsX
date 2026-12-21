@@ -14,6 +14,7 @@ import { ChatPanel } from '../../chat/components/ChatPanel';
 import { useGameModule } from '../game-modules';
 import { useCallRoom } from '../../calls/use-call-room';
 import { RematchControl } from '../../rooms/components/RematchControl';
+import { GameShell } from '../components/GameShell';
 import { PlayerRecord } from '../components/PlayerRecord';
 
 /**
@@ -52,15 +53,6 @@ export function GameSessionPage() {
     [session.data, connection],
   );
 
-  useOnConnect(() => {
-    if (!roomId) return;
-    void emitCommand(PlatformEvents.session.subscribe, { sessionId }).catch(() => undefined);
-    void emitCommand(PlatformEvents.room.subscribe, { roomId }).catch(() => undefined);
-    return () => {
-      void emitCommand(PlatformEvents.session.unsubscribe, { sessionId }).catch(() => undefined);
-      void emitCommand(PlatformEvents.room.unsubscribe, { roomId }).catch(() => undefined);
-    };
-  }, [sessionId, roomId]);
 
   useSocketEvent<SessionEndedPayload>(PlatformEvents.session.ended, (e) => {
     if (e.sessionId === sessionId) void session.reload();
@@ -107,10 +99,30 @@ export function GameSessionPage() {
             <RematchControl roomId={session.data.roomId} sessionId={session.data.id} />
           ) : null
         }
+        Shell={GameShell}
         playerStats={
           isPlayer && session.data.status !== 'ACTIVE' ? <PlayerRecord gameId={session.data.gameId} sessionId={session.data.id} /> : null
         }
       />
+      {/* After the view: inside the same Suspense boundary, this subscribes only once the
+          (lazily loaded) game view is mounted and listening for the server's snapshot. */}
+      {roomId && <SessionSubscription sessionId={sessionId} roomId={roomId} />}
     </Suspense>
   );
+}
+
+/**
+ * Joins the session and room channels while mounted (and again after each reconnect).
+ * The server answers a session subscribe with a state snapshot.
+ */
+function SessionSubscription({ sessionId, roomId }: { sessionId: string; roomId: string }) {
+  useOnConnect(() => {
+    void emitCommand(PlatformEvents.session.subscribe, { sessionId }).catch(() => undefined);
+    void emitCommand(PlatformEvents.room.subscribe, { roomId }).catch(() => undefined);
+    return () => {
+      void emitCommand(PlatformEvents.session.unsubscribe, { sessionId }).catch(() => undefined);
+      void emitCommand(PlatformEvents.room.unsubscribe, { roomId }).catch(() => undefined);
+    };
+  }, [sessionId, roomId]);
+  return null;
 }

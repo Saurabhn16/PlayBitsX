@@ -23,6 +23,11 @@
   - **Floating call panel:** expanded, compact, minimized and fullscreen modes; drag, resize, corner docking and reset; per-player 0–200% volume, local mute and mute-all; output device; screen share.
   - **Connection handling:** reconnect and auto-rejoin, rejoin after a page refresh, duplicate-tab handling, permission errors.
 - **Rematch:** Accept/Decline vote on the result screen; starts the next match automatically when everyone accepts, rotates the first caller, deals fresh boards; a decline returns everyone to the lobby.
+- **Platform for 5 games (Phase 0):**
+  - A game catalog with a game sheet (rules, quick match, create room, your record, top players).
+  - A shared session layout with phone Feed/Chat tabs, a shared scoreboard and turn timer.
+  - Turn alerts (sound, vibration, background-tab title, opt-in notifications) and a Game alerts section in Settings.
+  - Countdowns that don't depend on the device clock, game views loaded on demand, and the PlayBits brand.
 - **Live scoreboard:** ranked positions, B-I-N-G-O progress, rows/columns/diagonals, current caller, first caller in setup, offline players, numbers called.
 - **Results and stats:** match duration and numbers called on the result screen, the player's updated record, best score ("Most lines"), favourite opponent and head-to-head on profiles.
 - **Friend search:** search-as-you-type with typo-tolerant ranking; Add, Accept, Requested and Friends states in the results.

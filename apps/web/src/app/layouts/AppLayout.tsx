@@ -62,9 +62,9 @@ export function AppLayout() {
         <div className="mx-auto flex h-14 max-w-7xl items-center gap-3 px-3 sm:gap-6 sm:px-4">
           <Link to={routes.home} className="flex shrink-0 items-center gap-2 font-black tracking-tight">
             <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-gradient-to-br from-indigo-500 to-violet-600 text-sm text-white">
-              B
+              P
             </span>
-            BitLobby
+            PlayBits
           </Link>
           <nav className="hidden gap-1 md:flex">
             {nav.map((item) => (
@@ -205,9 +205,9 @@ export function AuthLayout() {
       <div className="w-full max-w-sm space-y-6">
         <div className="text-center">
           <span className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-gradient-to-br from-indigo-500 to-violet-600 text-xl font-black text-white">
-            B
+            P
           </span>
-          <p className="mt-3 text-lg font-black tracking-tight">BitLobby</p>
+          <p className="mt-3 text-lg font-black tracking-tight">PlayBits</p>
           <p className="text-sm text-muted">Play with friends in real time.</p>
         </div>
         <div className="rounded-2xl border border-line bg-surface/80 p-5 backdrop-blur sm:p-6">

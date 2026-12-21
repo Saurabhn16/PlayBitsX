@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import { api } from '../../core/api';
+import { AlertSettings } from '../../core/alerts/AlertSettings';
 import { useAuthStore, useCurrentUser } from '../../core/auth/auth.store';
 import { errorMessage } from '../../infrastructure/api/http-client';
 import { toast } from '../../shared/components/toast';
@@ -68,6 +69,7 @@ export function SettingsPage() {
           </Button>
         </form>
       </Card>
+      <AlertSettings />
     </div>
   );
 }

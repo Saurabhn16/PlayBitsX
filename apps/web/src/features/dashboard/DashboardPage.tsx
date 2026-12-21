@@ -3,16 +3,15 @@ import { api } from '../../core/api';
 import { useGameModules } from '../../core/game-sessions/game-modules';
 import { MatchList } from '../../core/history/pages/HistoryPages';
 import { IncomingInvitations } from '../../core/invitations/components/Invitations';
-import { QuickMatch } from '../../core/matchmaking/components/QuickMatch';
-import { CreateRoomButton, JoinByCode, RoomsOverview } from '../../core/rooms/components/RoomEntry';
-import { Badge, Button, Card, PageSpinner } from '../../shared/components/ui';
+import { JoinByCode, RoomsOverview } from '../../core/rooms/components/RoomEntry';
+import { Button, Card } from '../../shared/components/ui';
 import { routes } from '../../shared/constants/routes';
 import { useResource } from '../../shared/hooks/use-resource';
+import { GameCatalog } from './GameCatalog';
 
 export function DashboardPage() {
   const navigate = useNavigate();
   const modules = useGameModules();
-  const catalog = useResource(() => api.games.catalog(), []);
   const active = useResource(() => api.sessions.active(), []);
   const history = useResource(() => api.history.list(), []);
 
@@ -30,42 +29,7 @@ export function DashboardPage() {
 
         <IncomingInvitations />
 
-        <section className="space-y-4">
-          <h1 className="text-2xl font-bold">Play</h1>
-          {catalog.loading && !catalog.data && <PageSpinner />}
-          {catalog.data?.map((game) => {
-            const module = modules.get(game.id);
-            if (!module) return null;
-            return (
-              <div
-                key={game.id}
-                className="overflow-hidden rounded-2xl border border-line bg-surface/80"
-                style={{ backgroundImage: `linear-gradient(120deg, ${module.accent}22, transparent 55%)` }}
-              >
-                <div className="flex flex-wrap items-start justify-between gap-5 p-4 sm:gap-6 sm:p-6">
-                  <div className="max-w-xl space-y-2">
-                    <div className="flex items-center gap-2">
-                      <h2 className="text-2xl font-black tracking-tight sm:text-3xl">{game.displayName}</h2>
-                      <Badge tone="brand">
-                        {game.minPlayers}–{game.maxPlayers} players
-                      </Badge>
-                    </div>
-                    <p className="text-sm text-muted">{module.tagline}</p>
-                    <ul className="mt-3 space-y-1 text-sm text-ink/80">
-                      {module.rules.map((rule) => (
-                        <li key={rule}>• {rule}</li>
-                      ))}
-                    </ul>
-                  </div>
-                  <div className="flex w-full flex-col gap-3 sm:w-auto sm:items-end">
-                    <QuickMatch game={game} />
-                    <CreateRoomButton game={game} />
-                  </div>
-                </div>
-              </div>
-            );
-          })}
-        </section>
+        <GameCatalog />
 
         <RoomsOverview />
       </div>

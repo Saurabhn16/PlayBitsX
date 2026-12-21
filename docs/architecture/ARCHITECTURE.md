@@ -144,9 +144,11 @@ UI only through that context:
 - `RoomLobbyPage` renders the module's `ConfigFields`; `MatchDetailPage` its `HistoryView`.
 - Dashboard, quick match, rooms, invitations, leaderboards, history and profile work for any game in the catalog.
 
-## Adding a second game (walkthrough — not implemented)
+## Adding a game (walkthrough)
 
-Example: a hypothetical turn-based game with id `dots`.
+Example: a turn-based game with id `dots`. Connect Square (`squares`) was added
+exactly this way: see `packages/contracts/src/games/squares`, `apps/api/src/games/squares`
+and `apps/web/src/games/squares`.
 
 1. **Contract** — `packages/contracts/src/games/dots/index.ts`: `DOTS_GAME_ID`,
    `DotsEvents` (all names start with `dots:`), `DotsConfigSchema`, payload

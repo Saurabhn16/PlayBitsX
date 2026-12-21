@@ -208,7 +208,7 @@ describe('catalog and profiles', () => {
   it('lists registered games and exposes profiles', async () => {
     const [a] = (players = [await createPlayer(server)]) as [TestPlayer];
     const games = (await new ApiClient(server.url).get('/api/games')).body;
-    expect(games.map((g: { id: string }) => g.id)).toEqual(['bingo']);
+    expect(games.map((g: { id: string }) => g.id)).toEqual(['bingo', 'squares']);
     expect(games[0]).toMatchObject({ minPlayers: 2, maxPlayers: 5 });
 
     const updated = await a.api.patch('/api/profiles/me', { displayName: 'Ace', bio: 'hi', avatarColor: '#112233' });

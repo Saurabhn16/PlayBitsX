@@ -28,6 +28,10 @@
   - A shared session layout with phone Feed/Chat tabs, a shared scoreboard and turn timer.
   - Turn alerts (sound, vibration, background-tab title, opt-in notifications) and a Game alerts section in Settings.
   - Countdowns that don't depend on the device clock, game views loaded on demand, and the PlayBits brand.
+- **Connect Square (dots and boxes), 2–4 players:**
+  - Server module with its own tables (game, players, append-only moves), auto board size (4×4 for 2 players, 5×5 for 3–4) or 3×3–7×7, extra turn on a box, safe-line timeouts, 3 timeouts forfeit.
+  - SVG board with seat colours plus shapes, whole-board tap areas, optional tap-twice on phones (on by default from 6×6), arrow keys + Enter, a moves feed, results, record and a history replay.
+  - Shared result banner and seat colours/shapes, used by Bingo too.
 - **Live scoreboard:** ranked positions, B-I-N-G-O progress, rows/columns/diagonals, current caller, first caller in setup, offline players, numbers called.
 - **Results and stats:** match duration and numbers called on the result screen, the player's updated record, best score ("Most lines"), favourite opponent and head-to-head on profiles.
 - **Friend search:** search-as-you-type with typo-tolerant ranking; Add, Accept, Requested and Friends states in the results.

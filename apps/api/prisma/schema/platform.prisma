@@ -228,6 +228,8 @@ model GameSession {
   // Platform code never reads them.
   bingoGame          BingoGame?
   bingoCalledNumbers CalledNumber[]
+  squaresGame        SquaresGame?
+  squaresMoves       SquaresMove[]
 
   @@index([roomId, status])
   @@index([gameId, status])
@@ -253,6 +255,8 @@ model GamePlayer {
 
   // Back-relation for the game-owned board (games/bingo.prisma)
   bingoBoard PlayerBoard?
+  // Back-relation for the game-owned player row (games/squares.prisma)
+  squaresPlayer SquaresPlayer?
 
   @@unique([sessionId, userId])
   @@unique([sessionId, seat])

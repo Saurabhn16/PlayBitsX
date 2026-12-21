@@ -165,9 +165,10 @@ export async function setupRoom(
   players: TestPlayer[],
   config: Record<string, unknown> = { turnTimeLimitSeconds: 120, setupTimeLimitSeconds: 180 },
   maxPlayers = 5,
+  gameId = 'bingo',
 ): Promise<RoomDto> {
   const [host, ...guests] = players;
-  const created = await host!.api.post<RoomDto>('/api/rooms', { gameId: 'bingo', maxPlayers, config });
+  const created = await host!.api.post<RoomDto>('/api/rooms', { gameId, maxPlayers, config });
   if (created.status !== 201) throw new Error(`create room failed: ${JSON.stringify(created.body)}`);
   for (const guest of guests) {
     const joined = await guest.api.post<RoomDto>('/api/rooms/join', { code: created.body.code });

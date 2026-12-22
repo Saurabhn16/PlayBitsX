@@ -12,7 +12,8 @@ import {
   resizedWidth,
   type Bounds,
 } from '../call-panel.geometry';
-import { orderParticipants, parseParticipantMetadata, pickMainParticipant, type CallParticipant } from '../call-participants';
+import type { CallDto } from '@bitlobby/contracts';
+import { mergePeople, orderParticipants, pageOf, parseParticipantMetadata, pickMainParticipant, type CallParticipant } from '../call-participants';
 
 const desktop: Bounds = { left: 10, top: 74, right: 1430, bottom: 890 };
 const phone: Bounds = { left: 10, top: 66, right: 380, bottom: 760 };
@@ -151,6 +152,29 @@ describe('main participant selection', () => {
   it('orders you first, then by join time, for up to five players', () => {
     const list = [person('e', { joinedAt: 5 }), person('c', { joinedAt: 3 }), me, person('b', { joinedAt: 2 }), person('d', { joinedAt: 4 })];
     expect(orderParticipants(list).map((p) => p.identity)).toEqual(['me', 'b', 'c', 'd', 'e']);
+  });
+
+  it('adds people the server keeps a place for, without duplicating anyone', () => {
+    const user = (id: string) => ({ id, username: id, displayName: id.toUpperCase(), avatarColor: '#123' });
+    const call = {
+      people: [
+        { user: user('me'), status: 'connected' },
+        { user: user('bob'), status: 'reconnecting' },
+        { user: user('cat'), status: 'reconnecting' },
+      ],
+    } as CallDto;
+    const merged = mergePeople([me, person('bob')], call, 'me');
+    expect(merged.map((p) => [p.identity, p.away ?? false])).toEqual([['me', false], ['bob', false], ['cat', true]]);
+    // While our own connection is down, everyone (us included) stays visible.
+    expect(mergePeople([], call, 'me').map((p) => [p.name, p.isLocal])).toEqual([['ME', true], ['BOB', false], ['CAT', false]]);
+    expect(mergePeople([me], null, 'me')).toEqual([me]);
+  });
+
+  it('pages tiles and falls back when a page disappears', () => {
+    const items = Array.from({ length: 16 }, (_, i) => i);
+    expect(pageOf(items, 1, 9)).toEqual({ items: [9, 10, 11, 12, 13, 14, 15], page: 1, pages: 2 });
+    expect(pageOf(items.slice(0, 9), 1, 9)).toMatchObject({ page: 0, pages: 1 });
+    expect(pageOf([], 0, 9)).toEqual({ items: [], page: 0, pages: 1 });
   });
 
   it('parses participant metadata defensively', () => {

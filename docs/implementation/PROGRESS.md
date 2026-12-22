@@ -64,8 +64,16 @@
 | `apps/api/src/sockets/handlers/game.handler.ts` | `apps/api/src/core/game-sessions/game-session.socket.ts` (generic) + `games/bingo/bingo.events.ts` |
 | `apps/api/src/sockets/**`, `routes/**`, `modules/**` | `apps/api/src/infrastructure/socket/*` and `core/<module>/*.routes.ts` / `*.socket.ts` |
 
+## Social calls and chat (plan.md Part 2)
+
+- **S1, independent calls (branch `feature/independent-calls`):** done.
+  - Calls with friends outside a game room; ringing, decline, missed calls; invite during a call.
+  - Call page, waiting for friends, host handover, remove, lock, who can invite, end for everyone.
+  - Blocking players (profile and Settings).
+- **S2–S7:** not started.
+
 ## Next
 
 - Redis-backed presence/matchmaking/locks/timers for multi-instance deploys.
 - Lint config, Playwright e2e in CI (local headless-Chrome scripts were used for verification, including the call suite against a real LiveKit server).
-- Calls: a TURN server (LiveKit Cloud or `turn` config) for players behind strict NATs; Redis-backed call presence for multi-instance deploys.
+- Calls: a TURN server (LiveKit Cloud or `turn` config) for players behind strict NATs; Redis-backed call sockets and timers for multi-instance deploys.

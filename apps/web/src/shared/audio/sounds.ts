@@ -1,6 +1,6 @@
 import { usePreferences } from '../preferences';
 
-export type SoundName = 'turn' | 'move' | 'call' | 'capture' | 'win' | 'lose' | 'tick' | 'error';
+export type SoundName = 'turn' | 'move' | 'call' | 'capture' | 'win' | 'lose' | 'tick' | 'error' | 'ring';
 
 /** [frequency Hz, start s, duration s, waveform] — short synthesized cues, no audio files to ship. */
 type Note = readonly [number, number, number, OscillatorType?];
@@ -32,6 +32,12 @@ const CUES: Record<SoundName, readonly Note[]> = {
   ],
   tick: [[1200, 0, 0.03, 'square']],
   error: [[180, 0, 0.16, 'sawtooth']],
+  ring: [
+    [587, 0, 0.18],
+    [784, 0.2, 0.18],
+    [587, 0.5, 0.18],
+    [784, 0.7, 0.28],
+  ],
 };
 
 let context: AudioContext | null = null;

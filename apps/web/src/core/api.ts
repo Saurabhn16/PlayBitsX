@@ -1,5 +1,10 @@
 import type {
   CallConfigDto,
+  CallDto,
+  CallInvitationDto,
+  CallKind,
+  CallPreviewDto,
+  CallRef,
   CallTokenDto,
   ChatMessageDto,
   CreateRoomInput,
@@ -17,6 +22,7 @@ import type {
   RoomDto,
   RoomListItemDto,
   SessionDto,
+  UpdateCallInput,
   UpdateProfileInput,
   UpdateRoomSettingsInput,
   UserSummary,
@@ -42,6 +48,11 @@ export const api = {
     accept: (id: string) => http.post<void>(`/api/friends/requests/${id}/accept`),
     dismiss: (id: string) => http.delete<void>(`/api/friends/requests/${id}`),
     remove: (userId: string) => http.delete<void>(`/api/friends/${userId}`),
+  },
+  blocks: {
+    list: () => http.get<UserSummary[]>('/api/blocks'),
+    block: (userId: string) => http.put<void>(`/api/blocks/${userId}`),
+    unblock: (userId: string) => http.delete<void>(`/api/blocks/${userId}`),
   },
   notifications: {
     list: () => http.get<NotificationListDto>('/api/notifications'),
@@ -84,6 +95,15 @@ export const api = {
   },
   calls: {
     config: () => http.get<CallConfigDto>('/api/calls/config'),
-    token: (roomId: string) => http.post<CallTokenDto>(`/api/calls/rooms/${roomId}/token`),
+    create: (kind: CallKind, inviteeIds: string[]) => http.post<CallDto>('/api/calls', { kind, inviteeIds }),
+    get: (callId: string) => http.get<CallPreviewDto>(`/api/calls/${callId}`),
+    token: (ref: CallRef) => http.post<CallTokenDto>('callId' in ref ? `/api/calls/${ref.callId}/token` : `/api/calls/rooms/${ref.roomId}/token`),
+    update: (callId: string, input: UpdateCallInput) => http.patch<CallDto>(`/api/calls/${callId}`, input),
+    remove: (callId: string, userId: string) => http.post<CallDto>(`/api/calls/${callId}/remove`, { userId }),
+    end: (callId: string) => http.post<void>(`/api/calls/${callId}/end`),
+    invite: (callId: string, userId: string) => http.post<CallDto>(`/api/calls/${callId}/invitations`, { userId }),
+    incoming: () => http.get<CallInvitationDto[]>('/api/calls/invitations'),
+    decline: (invitationId: string) => http.post<void>(`/api/calls/invitations/${invitationId}/decline`),
+    cancelInvitation: (invitationId: string) => http.delete<void>(`/api/calls/invitations/${invitationId}`),
   },
 };

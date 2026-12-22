@@ -15,3 +15,4 @@ process.env.LIVEKIT_URL = 'ws://livekit.test:7880';
 process.env.LIVEKIT_API_KEY = 'test-livekit-key';
 process.env.LIVEKIT_API_SECRET = 'test-livekit-secret-that-is-long-enough-123';
 delete process.env.LIVEKIT_API_URL;
+process.env.LIVEKIT_TOKEN_TTL_SECONDS = '120';

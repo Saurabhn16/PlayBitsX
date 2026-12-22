@@ -3,7 +3,7 @@
  * clamping inside the usable area, and aspect-preserving resizing.
  */
 export type Corner = 'top-left' | 'top-right' | 'bottom-left' | 'bottom-right';
-export type PanelMode = 'expanded' | 'compact' | 'minimized' | 'fullscreen';
+export type PanelMode = 'expanded' | 'compact' | 'minimized';
 export type SizedMode = 'expanded' | 'compact';
 
 /** Usable viewport area (CSS px): below the header, above the mobile tab bar, inside safe areas. */
@@ -103,7 +103,7 @@ export function resizedWidth(startWidth: number, dx: number, dy: number, handle:
 
 export interface PanelLayoutState {
   mode: PanelMode;
-  /** Mode to restore from minimized/fullscreen. */
+  /** Mode to restore from minimized. */
   lastSizedMode: SizedMode;
   placement: Placement;
   widths: Record<SizedMode, number>;

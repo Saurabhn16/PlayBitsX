@@ -1,5 +1,5 @@
 import { createServer, type Server as HttpServer } from 'node:http';
-import { registerCallSubscribers } from './core/calls/calls.service';
+import { callsService, registerCallSubscribers } from './core/calls/calls.service';
 import { callsSocketModule } from './core/calls/calls.socket';
 import type { AddressInfo } from 'node:net';
 import { createApp } from './app';
@@ -11,7 +11,7 @@ import { gameRegistry } from './core/game-registry/game-registry';
 import { registerSessionConnectionSubscribers } from './core/game-sessions/game-session.connection';
 import { gameSessionService } from './core/game-sessions/game-session.service';
 import { gameSessionSocketModule } from './core/game-sessions/game-session.socket';
-import { invitationsService } from './core/invitations/invitations.service';
+import { invitationsService, registerInvitationSubscribers } from './core/invitations/invitations.service';
 import { matchmakingSocketModule } from './core/matchmaking/matchmaking.socket';
 import { registerNotificationSubscribers } from './core/notifications/notifications.subscribers';
 import { registerPresenceSubscribers } from './core/presence/presence.service';
@@ -38,6 +38,7 @@ export function bootstrapPlatform(): void {
   registerRoomSubscribers();
   registerNotificationSubscribers();
   registerCallSubscribers();
+  registerInvitationSubscribers();
   registerSessionConnectionSubscribers();
 }
 
@@ -70,8 +71,10 @@ export async function startServer(options: { port?: number } = {}): Promise<Runn
   const { port } = httpServer.address() as AddressInfo;
 
   const resumed = await gameSessionService.resumeActiveSessions();
+  const resumedCalls = await callsService.resume();
+  const stopCallUpkeep = startIntervalJob('reconcile-calls', 30_000, () => callsService.reconcile());
   const stopInvitationSweep = startIntervalJob('expire-invitations', 60_000, () => invitationsService.expireStale());
-  logger.info({ port, games: gameRegistry.list().map((g) => g.id), resumedSessions: resumed }, 'BitLobby API listening');
+  logger.info({ port, games: gameRegistry.list().map((g) => g.id), resumedSessions: resumed, resumedCalls }, 'BitLobby API listening');
 
   return {
     url: `http://127.0.0.1:${port}`,
@@ -79,6 +82,8 @@ export async function startServer(options: { port?: number } = {}): Promise<Runn
     io,
     async close() {
       stopInvitationSweep();
+      stopCallUpkeep();
+      callsService.stopTimers();
       gameSessionService.stopTimers();
       socketGateway.detach();
       await new Promise<void>((resolve) => io.close(() => resolve()));

@@ -19,6 +19,8 @@ export interface PlatformEventMap {
   'room.changed': { roomId: string };
   /** A member left or was kicked; `roomClosed` when it was the last member. */
   'room.memberRemoved': { roomId: string; userId: string; reason: 'LEFT' | 'KICKED'; roomClosed: boolean };
+  /** `blockerId` blocked `blockedId`; whatever was pending between them is void. */
+  'user.blocked': { blockerId: string; blockedId: string };
   'presence.changed': { userId: string; status: 'online' | 'in_game' | 'offline' };
 }
 

@@ -6,8 +6,8 @@ import { useCallStore } from './call.store';
 
 /**
  * Marks a game room as the page's call context (shows "Join call" and who is
- * in it). Pages call this with the room they display; the call itself is tied
- * to room membership, not to the page, so navigating away keeps it running.
+ * in it). The call has its own lifetime: navigating away, leaving the room or
+ * finishing the game keeps it running.
  */
 export function useCallRoom(roomId: string | undefined): void {
   useEffect(() => {
@@ -23,7 +23,7 @@ export function useCallRoom(roomId: string | undefined): void {
   useOnConnect(() => {
     if (!roomId) return;
     emitCommand<CallStateDto>(PlatformEvents.call.status, { roomId })
-      .then((state) => useCallStore.getState().setPresence(state))
+      .then((state) => useCallStore.getState().applyState(state))
       .catch(() => undefined);
   }, [roomId]);
 }

@@ -38,6 +38,12 @@ model User {
   results                GameResult[]
   stats                  PlayerGameStats[]
   chatMessages           ChatMessage[]
+  hostedCalls            CallSession[]     @relation("CallHost")
+  callParticipations     CallParticipant[]
+  sentCallInvitations    CallInvitation[]  @relation("CallInviter")
+  callInvitations        CallInvitation[]  @relation("CallInvitee")
+  blocksMade             UserBlock[]       @relation("Blocker")
+  blocksReceived         UserBlock[]       @relation("Blocked")
 }
 
 model RefreshToken {
@@ -76,6 +82,19 @@ model Friendship {
 
   @@index([requesterId, status])
   @@index([addresseeId, status])
+}
+
+/// One direction only: `blocker` no longer wants contact with `blocked`.
+model UserBlock {
+  blockerId String
+  blockedId String
+  createdAt DateTime @default(now())
+
+  blocker User @relation("Blocker", fields: [blockerId], references: [id], onDelete: Cascade)
+  blocked User @relation("Blocked", fields: [blockedId], references: [id], onDelete: Cascade)
+
+  @@id([blockerId, blockedId])
+  @@index([blockedId])
 }
 
 model Notification {
@@ -135,6 +154,7 @@ model GameRoom {
   sessions    GameSession[]
   invitations GameInvitation[]
   messages    ChatMessage[]
+  calls       CallSession[]
 
   @@index([gameId, status, visibility])
 }
@@ -193,6 +213,109 @@ model ChatMessage {
   user User     @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([roomId, createdAt])
+}
+
+// ── Calls ───────────────────────────────────────────────────────────
+// A call has its own lifetime. It may have been opened from a room, but
+// neither rooms nor games end it.
+
+enum CallKind {
+  VOICE
+  VIDEO
+}
+
+enum CallInvitePolicy {
+  EVERYONE
+  HOST
+}
+
+enum CallEndReason {
+  ALL_LEFT
+  HOST_ENDED
+}
+
+/// Live while `endedAt` is null. One live call per room (partial unique index in the migration).
+model CallSession {
+  id           String           @id @default(cuid())
+  /// The game room it was opened from, if any
+  roomId       String?
+  hostId       String
+  kind         CallKind         @default(VOICE)
+  invitePolicy CallInvitePolicy @default(EVERYONE)
+  locked       Boolean          @default(false)
+  startedAt    DateTime         @default(now())
+  endedAt      DateTime?
+  endReason    CallEndReason?
+
+  room         GameRoom?         @relation(fields: [roomId], references: [id], onDelete: SetNull)
+  host         User              @relation("CallHost", fields: [hostId], references: [id], onDelete: Cascade)
+  participants CallParticipant[]
+  invitations  CallInvitation[]
+
+  @@index([endedAt])
+}
+
+enum CallParticipantStatus {
+  /// Was given a token but has not connected yet
+  JOINING
+  JOINED
+  /// Left; may come back while the call is live
+  LEFT
+  /// Removed by the host; only a new invitation from the host lets them back
+  REMOVED
+  /// Not in the call and no standing access (e.g. kicked from the call's room)
+  OUT
+}
+
+model CallParticipant {
+  callId        String
+  userId        String
+  status        CallParticipantStatus
+  firstJoinedAt DateTime?
+  /// Start of the current stay; decides who becomes host next
+  connectedAt   DateTime?
+  /// Connection lost at; the place is kept for a grace period
+  lostAt        DateTime?
+  /// Last token issued and not yet used
+  tokenAt       DateTime?
+  leftAt        DateTime?
+
+  call CallSession @relation(fields: [callId], references: [id], onDelete: Cascade)
+  user User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([callId, userId])
+  @@index([userId, status])
+}
+
+enum CallInvitationStatus {
+  RINGING
+  ACCEPTED
+  DECLINED
+  /// Rang out; still lets the person in while the call is live
+  MISSED
+  CANCELLED
+  /// The call ended first
+  CLOSED
+}
+
+/// One row per ring
+model CallInvitation {
+  id          String               @id @default(cuid())
+  callId      String
+  inviterId   String
+  inviteeId   String
+  status      CallInvitationStatus @default(RINGING)
+  ringUntil   DateTime
+  createdAt   DateTime             @default(now())
+  respondedAt DateTime?
+
+  call    CallSession @relation(fields: [callId], references: [id], onDelete: Cascade)
+  inviter User        @relation("CallInviter", fields: [inviterId], references: [id], onDelete: Cascade)
+  invitee User        @relation("CallInvitee", fields: [inviteeId], references: [id], onDelete: Cascade)
+
+  @@index([callId, inviteeId])
+  @@index([inviteeId, status])
+  @@index([status, ringUntil])
 }
 
 // ── Game sessions (one per match, any game) ─────────────────────────

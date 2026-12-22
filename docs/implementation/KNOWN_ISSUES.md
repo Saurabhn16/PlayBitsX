@@ -26,9 +26,14 @@
   yourself.
 - **Notifications** are kept forever (no retention job yet); invitations expire
   after 15 minutes via a sweep job.
-- **Call presence is in memory** (like presence and matchmaking): with several API
-  instances, the "N in call" count would only reflect one of them. LiveKit itself
-  stays correct, and token issuing is stateless.
+- **Calls assume one API instance:** their state is in PostgreSQL, but which
+  sockets have announced themselves, and the wake-up timers, are in memory.
+- **A caller who hangs up before 45 s** stops the ringing without leaving a
+  missed-call notification.
+- **Incoming calls need an open tab:** there are no push notifications yet, and
+  browsers play the ring sound only after the page has been used once.
+- **Calls are not tested on real Android and iPhone devices** in the background;
+  only phone-sized headless Chrome was used.
 - **Calls on phones over the LAN** need HTTPS (browsers block camera and microphone
   on plain-HTTP non-localhost origins) and a reachable `LIVEKIT_NODE_IP`. The dev
   LiveKit server uses the public dev key pair; never expose it to the internet.

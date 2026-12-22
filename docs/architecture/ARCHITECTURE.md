@@ -22,7 +22,7 @@ apps/
 |---|---|---|---|
 | shared | errors, validation, utilities, channel names | UI kit, hooks, format, `game-module.ts` (client game contract) | nothing app-internal |
 | infrastructure | database, logging, http errors, socket server/gateway/rate limiter, timers, redis, lifecycle | http client, socket client, storage, store reset | shared |
-| core | auth, users, profiles, friends, presence, notifications, invitations, rooms, chat, calls, matchmaking, game-registry, game-sessions, leaderboards, history, platform event bus | same modules as pages/stores/components | shared, infrastructure |
+| core | auth, users, profiles, friends, presence, notifications, invitations, rooms, chat, calls, matchmaking, blocks, game-registry, game-sessions, leaderboards, history, platform event bus | same modules as pages/stores/components | shared, infrastructure |
 | games | `games/bingo/*` | `games/bingo/*` | SDK/`shared/game-module`, own contracts, shared, infrastructure — **never core, never another game** |
 | composition | `server.ts`, `games/index.ts` | `app/*`, `games/registry.ts` | everything |
 
@@ -112,30 +112,46 @@ On a duplicate or `STALE_STATE` the client is re-sent a fresh state sync.
 
 ## Calls (audio/video)
 
-Calls are a platform feature tied to **room membership**, not to a game or a
-session, so they work the same for every game and survive a game ending.
+A call (`CallSession`) has its **own lifetime**. It can start with friends or in
+a game room, but no room or game decides when it ends, and `core/calls` imports
+nothing from games or sessions (an architecture test checks this). It ends when
+the last person leaves or the host ends it.
 
-- **Media** goes browser ⇄ LiveKit. One LiveKit room per game room, named
-  `bitlobby-room-<roomId>` by the server.
-- **Tokens:** `POST /api/calls/rooms/:roomId/token` issues a short-lived token
-  only to an authenticated member of an open room.
-  - Identity is the user id.
-  - Grants allow joining that one room, mic/camera/screen publishing and
-    subscribing; no data channel, no metadata edits.
-- **Presence:**
-  - `call:join` / `call:leave` / `call:status` (socket) keep an in-memory list
-    of who is in each room's call.
-  - `call:state` is broadcast to the `room:` channel, which drives the
-    "Join call · N in call" button.
-  - It is cleaned up on socket disconnect.
-- **Eviction:** rooms emit `room.memberRemoved` on the platform event bus
-  (leave or kick).
-  - The calls module sends `call:ended` to that user and removes them from
-    LiveKit (`RoomServiceClient`).
-  - When the room closes, it deletes the LiveKit room.
-  - Room and game code never call the calls module.
+- **Media** goes browser ⇄ LiveKit, in a room named `bitlobby-call-<callId>` by
+  the server.
+- **State in PostgreSQL:** `CallSession`, `CallParticipant` (`JOINING`, `JOINED`,
+  `LEFT`, `REMOVED`, `OUT`) and `CallInvitation` (one row per ring). Every change
+  goes through `change()`: one transaction under a row lock, then `settle()`
+  (host handover, end when empty), then events after the commit. A partial unique
+  index allows one live call per game room.
+- **Who may join:** people who are or were in the call, people with an open
+  invitation, and members of the call's open game room. Not people the host
+  removed (until the host invites them again) and nobody new while it is locked.
+  At most 16 people.
+- **Tokens:** `POST /api/calls/:id/token`, or `/api/calls/rooms/:roomId/token` for
+  a room's call. Valid for 2 minutes, one LiveKit room, no data channel.
+- **Presence:** `call:join` / `call:leave` / `call:status` name a call or a room.
+  `call:state` goes to the `call:` channel with full details and to the `room:`
+  channel with only who is there. A lost connection keeps its place for 60 s.
+- **Host:** passes to whoever has been in the call longest, and does not return.
+- **Ringing:** 45 s, then a missed-call notification; the invitation still lets
+  the person in while the call runs.
+- **One call per person:** joining another call leaves the first one.
+- **Upkeep:** `sweep()` applies whatever is due, read from the database; timers only
+  wake it. `reconcile()` (every 30 s) compares with LiveKit's list, disconnects
+  anyone who should not be there and notices who is gone. `resume()` runs at boot.
+- **Game rooms:** a kick (or leaving a quick match) ends your place in the room's
+  call, through `room.memberRemoved`. Leaving a normal room does not.
+- **Blocking (`core/blocks`):** ends the friendship and stops friend requests,
+  search results, calls and invitations both ways. In a shared call the person
+  who blocked is warned before joining.
 - **Web (`core/calls`):**
-  - `CallDock` (mounted in the app layout) keeps the call alive across pages.
+  - `CallDock` (mounted in the app layout) keeps the call alive across pages,
+    rings incoming calls and shows the floating panel.
+  - `CallPage` (`/calls/:callId`) shows the call full size, and what you need to
+    know before joining. The panel hides there.
+  - `mergePeople` combines LiveKit's participants with the server's list, so
+    someone reconnecting stays visible.
   - `useCallRoom(roomId)` lets lobby and game pages mark the current room.
   - `CallSession` wraps the LiveKit `Room` (Web Audio mixing, so per-player
     gain can reach 200%; one audio element per track, cleaned up on

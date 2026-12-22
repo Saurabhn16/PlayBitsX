@@ -8,14 +8,12 @@ import {
 import { isUniqueViolation, prisma } from '../../infrastructure/database/prisma';
 import { socketGateway } from '../../infrastructure/socket/socket.gateway';
 import { Errors } from '../../shared/errors/app-error';
+import { pairKey } from '../../shared/utilities/pair-key';
+import { blocksService } from '../blocks/blocks.service';
 import { platformEvents } from '../events/platform-events';
 import { notificationsService } from '../notifications/notifications.service';
 import { presenceService } from '../presence/presence.service';
 import { toUserSummary, userSummarySelect } from '../users/user.mapper';
-
-export function pairKey(a: string, b: string): string {
-  return a < b ? `${a}:${b}` : `${b}:${a}`;
-}
 
 const withUsers = {
   requester: { select: userSummarySelect },
@@ -80,6 +78,7 @@ export const friendsService = {
     const target = await prisma.user.findUnique({ where: { username: username.toLowerCase() }, select: { id: true } });
     if (!target) throw Errors.notFound('User');
     if (target.id === userId) throw Errors.validation('You cannot befriend yourself');
+    await blocksService.assertNoneBetween(userId, target.id);
 
     const existing = await prisma.friendship.findUnique({ where: { pairKey: pairKey(userId, target.id) } });
     if (existing?.status === 'ACCEPTED') throw Errors.conflict(ErrorCodes.ALREADY_FRIENDS, 'You are already friends');

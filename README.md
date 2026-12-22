@@ -21,9 +21,10 @@ Other ports: set `POSTGRES_PORT` / `DATABASE_URL` in `.env` (e.g. 5434) if 5432 
 
 ### Voice and video calls
 
-Every game room has an optional call (2–5 players), shown as a floating panel
-over the lobby and the game. Media runs through [LiveKit](https://livekit.io);
-the API only issues short-lived join tokens to authenticated room members.
+Call friends from the Friends page, or use the optional call of a game room (up
+to 16 people). A call runs on its own: it continues between games and ends when
+the last person leaves. Media runs through [LiveKit](https://livekit.io); the API
+only issues short-lived join tokens to people allowed in the call.
 
 - **Local:** `scripts/dev.ps1` starts the `livekit` container (dev mode) next to
   Postgres, and `.env.example` already points at it. To test from a phone on

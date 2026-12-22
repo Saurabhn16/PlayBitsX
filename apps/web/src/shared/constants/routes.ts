@@ -3,6 +3,7 @@ export const routes = {
   login: '/login',
   register: '/register',
   room: (roomId: string) => `/rooms/${roomId}`,
+  call: (callId: string) => `/calls/${callId}`,
   play: (sessionId: string) => `/play/${sessionId}`,
   leaderboard: (gameId?: string) => (gameId ? `/leaderboards/${gameId}` : '/leaderboards'),
   friends: '/friends',

@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import { useClickOutside } from '../hooks/use-click-outside';
 import { cn } from '../utilities/format';
 
@@ -20,7 +21,8 @@ export function Sheet({ title, onClose, children, className }: { title: ReactNod
       previous?.focus?.();
     };
   }, []);
-  return (
+  // In the body: a blurred card would otherwise become the containing block and trap it.
+  return createPortal(
     <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/60 backdrop-blur-sm sm:items-center sm:p-6">
       <div
         ref={panel}
@@ -44,6 +46,7 @@ export function Sheet({ title, onClose, children, className }: { title: ReactNod
         </div>
         {children}
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }

@@ -19,6 +19,8 @@ export interface IssuedCallToken {
 export interface LivekitAdmin {
   removeParticipant(roomName: string, identity: string): Promise<void>;
   deleteRoom(roomName: string): Promise<void>;
+  /** Identities connected right now; null when LiveKit could not be asked. */
+  listParticipants(roomName: string): Promise<string[] | null>;
 }
 
 const configured = Boolean(env.LIVEKIT_URL && env.LIVEKIT_API_KEY && env.LIVEKIT_API_SECRET);
@@ -29,7 +31,7 @@ function apiUrl(): string {
 
 /** LiveKit room-service client that never throws: removal is best effort. */
 function createAdmin(): LivekitAdmin {
-  if (!configured) return { removeParticipant: async () => undefined, deleteRoom: async () => undefined };
+  if (!configured) return { removeParticipant: async () => undefined, deleteRoom: async () => undefined, listParticipants: async () => null };
   const client = new RoomServiceClient(apiUrl(), env.LIVEKIT_API_KEY, env.LIVEKIT_API_SECRET);
   const safely = async (op: string, fn: () => Promise<unknown>) => {
     try {
@@ -42,6 +44,16 @@ function createAdmin(): LivekitAdmin {
   return {
     removeParticipant: (roomName, identity) => safely('removeParticipant', () => client.removeParticipant(roomName, identity)),
     deleteRoom: (roomName) => safely('deleteRoom', () => client.deleteRoom(roomName)),
+    listParticipants: async (roomName) => {
+      try {
+        return (await client.listParticipants(roomName)).map((p) => p.identity);
+      } catch (err) {
+        // LiveKit has no room until the first person connects, and none after the last leaves.
+        if ((err as { status?: number }).status === 404) return [];
+        logger.warn({ err, roomName }, 'could not list call participants');
+        return null;
+      }
+    },
   };
 }
 

@@ -1,6 +1,7 @@
 import { Navigate, Outlet, createBrowserRouter, useLocation } from 'react-router';
 import { useAuthStore } from '../core/auth/auth.store';
 import { LoginPage, RegisterPage } from '../core/auth/pages/AuthPages';
+import { CallPage } from '../core/calls/pages/CallPage';
 import { GameSessionPage } from '../core/game-sessions/pages/GameSessionPage';
 import { HistoryPage, MatchDetailPage } from '../core/history/pages/HistoryPages';
 import { LeaderboardPage } from '../core/leaderboards/pages/LeaderboardPage';
@@ -48,6 +49,7 @@ export const router = createBrowserRouter([
         children: [
           { index: true, element: <DashboardPage /> },
           { path: '/rooms/:roomId', element: <RoomLobbyPage /> },
+          { path: '/calls/:callId', element: <CallPage /> },
           { path: '/play/:sessionId', element: <GameSessionPage /> },
           { path: '/leaderboards', element: <LeaderboardPage /> },
           { path: '/leaderboards/:gameId', element: <LeaderboardPage /> },

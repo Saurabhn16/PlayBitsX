@@ -38,7 +38,13 @@ export const toast = {
 export function Toaster() {
   const { toasts, dismiss } = useToasts();
   return (
-    <div className="pointer-events-none fixed inset-x-3 bottom-[calc(5rem+env(safe-area-inset-bottom))] z-50 flex flex-col gap-2 sm:inset-x-auto sm:right-4 sm:w-80 md:bottom-4">
+    <div
+      className={cn(
+        'pointer-events-none fixed inset-x-3 bottom-[calc(5rem+env(safe-area-inset-bottom))] z-50 flex flex-col gap-2 sm:inset-x-auto sm:right-4 sm:w-80 md:bottom-4',
+        // Phones: stay clear of a page's own controls above the tab bar.
+        'max-md:[body:has([data-bottom-controls])_&]:bottom-[calc(10rem+env(safe-area-inset-bottom))]',
+      )}
+    >
       {toasts.map((t) => (
         <button
           key={t.id}

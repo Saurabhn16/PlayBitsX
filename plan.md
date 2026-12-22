@@ -1,14 +1,17 @@
-# PlayBits — 5-game plan and UI/UX design
+# PlayBits — games, calls and chat: plan and UI/UX design
 
-**Status:** agreed; Phase 0 and Connect Square live; Ludo, Chess and Draw & Guess built · **Date:** 2026-12-22 · **Scope:** game lineup, platform work, per-game rules and design, roadmap
+**Date:** 2026-12-22
+
+- **Part 1 (sections 1–8), the five games:** agreed and built. Ratings and later extras remain.
+- **Part 2 (sections 9–23), social calls, group chat and continuous play:** approved with the recommended answers; phase S1 is built. Start with section 10 (the model), section 12 (the screens) and section 23 (the decisions).
 
 | # | Game | Players | Game id | Status |
 |---|---|---|---|---|
 | 1 | Bingo | 2–5 | `bingo` | Live (scoreboard and stats in PR #4) |
-| 2 | Ludo | 2–4 | `ludo` | Built (branch `feature/remaining-games`) |
+| 2 | Ludo | 2–4 | `ludo` | Merged (PR #7) |
 | 3 | Connect Square (Dots and Boxes) | 2–4 | `squares` | Live (PR #6) |
-| 4 | Draw & Guess | 3–10 | `draw` | Built (branch `feature/remaining-games`) |
-| 5 | Chess | 2 | `chess` | Built (branch `feature/remaining-games`) |
+| 4 | Draw & Guess | 3–10 | `draw` | Merged (PR #7) |
+| 5 | Chess | 2 | `chess` | Merged (PR #7) |
 
 Connect Four is out of the lineup. Nothing for it exists in the code, so nothing needs removing.
 
@@ -90,6 +93,8 @@ Drawing sends 20–40 small messages a second. Running each one through `process
 - **Chess:** the rating sits on the player card and leaderboard. Ranked chess needs a time control and enforces abort rules.
 
 ### 3.4 Spectators (P1)
+
+> Part 2 replaces this section: spectators come in phase S2, for all five games, and can chat and talk (sections 12.7, 13 and 20).
 
 `supportedFeatures.spectators` already exists as a flag. Spectators get public state only and a read-only shell with no chat while the game is running. Chess and Draw & Guess are the games people will want to watch.
 
@@ -248,6 +253,8 @@ Live scoreboard, results, rematch with a rotating first caller, and stats are co
 
 ### 5.2 Information architecture
 
+> Part 2 adds Chats and calls to this structure (section 11).
+
 ```
 Play (dashboard) ──► Game sheet ──► Quick match (queue)  ──► Session ──► Result ──► Rematch / Lobby
                                  ├─► Create private room ──► Room lobby ──► Session
@@ -405,6 +412,8 @@ Built in the order of how much new each game asks of the SDK. Each phase is its 
 | **5 — P1** | OpenSkill ratings and ranked queues (all games), rating changes on results, spectators (chess and draw), report drawing | M–L | Games live |
 | **6 — P2** | Achievements, tournaments (Swiss for chess, brackets for the others), custom word lists, chess premoves and analysis | L | P1 |
 
+**Part 2 has its own roadmap (section 22).** Its phases S1–S5 come before phases 5 and 6 above, and S2 takes over the spectator work.
+
 **Definition of done for each game:**
 - Rules unit tests, plus random-playout invariants.
 - Socket integration tests: full game, reconnect, forfeit, timeout and rematch, with 2 and the maximum number of players.
@@ -430,3 +439,764 @@ Built in the order of how much new each game asks of the SDK. Each phase is its 
 - **Already existed:** the room-settings slot (`ClientGameModule.ConfigFields`) and the per-game accent.
 - **Deferred to the game that first needs them,** so no unused hooks ship: seat labels (Ludo) and hiding the score label (Chess).
 - **The shell reaches games through their props.** The platform passes `GameShell` as `GameSessionViewProps.Shell`, because game modules may import only `shared` and `infrastructure`. The pure pieces a game imports itself live in `shared`: scoreboard, turn timer, sounds, preferences, server time.
+
+---
+
+# Part 2: Social calls, group chat and continuous play
+
+**Status:** approved on 2026-12-22 with the recommended answers in section 23. Phase S1 (independent calls) is built; S2 and later are not started.
+
+Part 1 (sections 1–8) covers the five games. Part 2 turns PlayBits into a place where friends chat, call and play in one continuous hangout. The rule behind everything below: **a game ending never ends a call, and a call ending never ends a game.**
+
+## 9. Where we start from
+
+What the code does today, and what has to change:
+
+| Area | Today | Change needed |
+|---|---|---|
+| Calls | A call belongs to a `GameRoom` (LiveKit room `bitlobby-room-<roomId>`). Leaving the room removes you from its call. | The call becomes its own entity with its own members, invitations and lifetime. |
+| Call presence | Browsers announce themselves over the socket; the list is kept in memory. | Saved participants, checked regularly against LiveKit's own list. |
+| Games | A session starts for **every** member of a room, picked for one game. | A session starts for the people who accepted a proposal. The others can watch. |
+| Spectators | `supportedFeatures.spectators` is `false` for all five games. Non-players get `NOT_A_PARTICIPANT`. | A separate spectator membership with public state only. |
+| Next game | Rematch: every room member votes, same game only. One decline sends everyone to the lobby. | Anyone proposes any game. A decline affects only that person. |
+| Invitations | `GameInvitation`: a friend is invited to a room lobby, for 15 minutes. | Stays for room lobbies. New, separate invitations for calls and for proposed games. |
+| Chat | 500-character text messages per room, last 50 loaded. | Conversations: direct and group, with history, replies, reactions, read state and media. |
+| Online status | Sent to friends only. A player counts as "connected" if any tab is open. | Also visible to people who share a group, plus "in call" and "away from the game". |
+| Blocking, reporting | Not built. | Blocking ships with the first phase, reporting with chat. |
+| File storage | None. | Object storage, needed only for the media phase. |
+
+**What we keep:** the session runtime, all five engines, LiveKit, the floating call panel with its per-person volume, room lobbies, join codes and quick match. An existing piece makes game starts cheap to build: matchmaking already creates a ready-made room for a chosen set of users and starts it (`createMatchmade`, then `start(roomId, null)`). Proposals use the same path.
+
+## 10. Core model: seven separate lifecycles
+
+| Concept | Entity | Begins | Ends | Does **not** depend on |
+|---|---|---|---|---|
+| Chat group | `Conversation` | Someone creates it | The owner deletes it | Any call or game |
+| Call session | `CallSession` | Someone starts a call | The last person leaves | Any group or game |
+| Call invitation | `CallInvitation` | A participant invites a friend | Accepted, declined, cancelled, or the call ends | Group membership |
+| Game invitation | `GameProposal` + one response per person | Someone proposes a game | Started, cancelled or expired | Being in a call |
+| Game session | `GameSession` (exists) | A proposal, room or quick match starts it | The engine finishes it | The call |
+| Player membership | `GamePlayer` (exists) | The game starts with you in a seat | The game ends or you forfeit | The call |
+| Spectator membership | `SessionSpectator` | You choose Watch | You stop watching, or lose access | Being a player |
+
+They refer to each other through optional links, never through shared status fields:
+
+```mermaid
+erDiagram
+  Conversation ||--o{ ConversationMember : has
+  Conversation ||--o{ Message : has
+  Conversation |o--o{ CallSession : "may host"
+  Conversation |o--o{ GameProposal : "may host"
+  CallSession ||--o{ CallParticipant : has
+  CallSession ||--o{ CallInvitation : has
+  CallSession |o--o{ GameProposal : "may host"
+  GameProposal ||--o{ GameProposalResponse : has
+  GameProposal |o--o| GameSession : "starts"
+  GameSession ||--o{ GamePlayer : has
+  GameSession ||--o{ SessionSpectator : has
+```
+
+**What each event does, and does not do:**
+
+| Event | Group | Call | Game |
+|---|---|---|---|
+| Game finishes | Result posted | **Continues** | Ends |
+| Player leaves the call | – | Continues for the others | **Continues, they still play** |
+| Player loses the game connection | – | **Continues if their call is up** | Their turn timer keeps running (as today) |
+| Player forfeits | – | They stay in the call | Engine handles the forfeit; they may watch |
+| Last person leaves the call | "Call ended" posted | Ends | Continues if still running |
+| Member leaves the group | They lose the chat | They stay in the current call | They keep their seat |
+| Member is removed from the group | They lose the chat | Removed, if the call belongs to that group | They keep their seat; spectators lose access |
+
+**Limits (constants, easy to change):**
+
+| Limit | Value |
+|---|---|
+| Members per group | 50 |
+| People per call | 16 |
+| Spectators per game | 20 |
+| Open proposals per call or group | 1 |
+| Running games per call or group | 1 |
+| Calls or games per person | 1 of each at a time (already true for games) |
+
+## 11. Navigation
+
+```
+Phone tab bar and desktop top nav:   Play · Chats · Friends · Ranks · History
+
+/                     Play: catalog, continue banner, live calls and games you can join
+/chats                Chats: conversation list, tabs All | Groups | Calls
+/chats/:id            One conversation (direct or group)
+/chats/:id/info       Members, media, notifications, permissions
+/calls/:id            Full call screen
+/play/:sessionId      Game, as player or spectator (same address for both)
+/rooms/:roomId        Room lobby (unchanged)
+```
+
+- **Chats** is a main tab with an unread badge. Five tabs fit a 360 px phone at 72 px each.
+- **A call is not a tab.** While you are in one, it follows you everywhere: full screen on `/calls/:id`, the existing floating panel on every other page.
+- **Room lobbies stay** for public rooms, join codes and quick match with strangers.
+
+**Entry points:**
+
+| From | You can |
+|---|---|
+| Friends list | Message · Voice call · Video call · Invite to current call |
+| Chats | New message · New group · New call (pick friends) |
+| Conversation | Voice call · Video call · Start game · Invite friends |
+| Call | Start game · Invite · Chat |
+| Game catalog | "Play with a group" or "Play with this call", next to Quick match and Create room |
+
+## 12. Screens
+
+Wireframes show structure, not final styling. They use the existing theme, and each game's accent colour.
+
+### 12.1 Chats, desktop (1024 px and wider)
+
+```
++----------------------+----------------------------------------------+------------------------+
+| Chats          [ + ] | (FN) Friday Night      [Voice][Video][Play]  | ABOUT                  |
+| [ Search           ] | 7 members, 5 online                    [i]   | Friday Night           |
+| All | Groups | Calls +----------------------------------------------+ Games every Friday     |
++----------------------+ LIVE CALL  Ana, Ben, Cat +2     [Join call]  +------------------------+
+| (FN) Friday Night  3 | GAME  Ludo, 3 playing, 2 watching   [Watch]  | MEMBERS 7   [Invite]   |
+|  Ana: who's in?  now +----------------------------------------------+ o Ana   Owner   call   |
+|  * call  * game      |                --- Today ---                 | o Ben   Admin   call   |
+| (B) Ben              | Ana  who's up for a game?             20:01  | o Cat           game   |
+|  You: gg       19:40 |  | Ben, replying to Ana               20:02  | . Dev        offline   |
+| (SQ) Squad           |  | me, give me 5 min            [+1] 3       +------------------------+
+|  Cat sent a photo    |  +- GAME INVITE -----------------------+     | MEDIA    [ ] [ ] [ ]   |
+|                      |  | Draw & Guess, from Ana              |     +------------------------+
+|                      |  | Playing 4 of 10   Watching 1        |     | NOTIFICATIONS          |
+|                      |  | [ Play ]  [ Watch ]  [ Not now ]    |     | ( ) All                |
+|                      |  +-------------------------------------+     | (o) Mentions           |
+|                      | Cat is typing...                             | ( ) Muted              |
+|                      +----------------------------------------------+------------------------+
+|                      | [ + ]  [ Message Friday Night    ]   [Send]  | [Leave group]          |
++----------------------+----------------------------------------------+------------------------+
+```
+
+- Between 768 and 1023 px: two columns, and the About column becomes a side sheet.
+- The live bar under the header appears only when there is a call or a game. It shows both on separate lines, because they are separate things.
+
+### 12.2 Chats, phone
+
+```
+List                            Group conversation              Direct conversation
++----------------------------+  +----------------------------+  +----------------------------+
+| Chats                  [+] |  | <  (FN) Friday Night   [i] |  | <  (B) Ben             [i] |
+| [ Search                 ] |  |    7 members, 5 online     |  |    Online                  |
+| All | Groups | Calls       |  | [Voice] [Video] [Play]     |  | [Voice] [Video] [Play]     |
++----------------------------+  +----------------------------+  +----------------------------+
+| (FN) Friday Night     now  |  | CALL 5 people  [Join call] |  |        --- Today ---       |
+|  Ana: who's in?        (3) |  | GAME Ludo 3+2    [Watch]   |  | Good game earlier          |
+|  * In call 5   * Ludo      |  +----------------------------+  |                      19:38 |
++----------------------------+  | Ana                        |  |                   gg       |
+| (B) Ben              19:40 |  | who's up for a game?       |  |          Seen        19:40 |
+|  You: gg              Seen |  |  +- GAME INVITE --------+  |  |                            |
++----------------------------+  |  | Draw & Guess         |  |  | +- CALL ----------------+  |
+| (SQ) Squad             Tue |  |  | 4 of 10, 1 watching  |  |  | | Voice call, 42 min    |  |
+|  Cat sent a photo          |  |  | [Play][Watch][Later] |  |  | +-----------------------+  |
++----------------------------+  |  +----------------------+  |  |                            |
+|                            |  | Cat is typing...           |  | Ben is typing...           |
++----------------------------+  +----------------------------+  +----------------------------+
+| Play Chats Friends Rnk His |  | [+] [ Message       ] [>]  |  | [+] [ Message       ] [>]  |
++----------------------------+  +----------------------------+  +----------------------------+
+```
+
+- **Press and hold** a message (or hover on desktop): React, Reply, Copy, Edit, Delete, Report. Swipe right to reply.
+- **Delivery status:** Sending, Sent, Delivered and Seen on your own messages in direct chats. In groups: "Seen by 4", tap for names. A failed message stays in place with "Not sent. Retry".
+- In a conversation the tab bar is hidden, so the message box sits above the keyboard.
+
+### 12.3 Create and manage a group
+
+```
+1. Pick people                  2. Details                      Group info (admin view)
++----------------------------+  +----------------------------+  +----------------------------+
+| <  New group         Next  |  | <  New group       Create  |  | <  Friday Night      Edit  |
+| [ Search friends         ] |  |                            |  |        ( FN )              |
+| (Ana x) (Ben x) (Cat x)    |  |        ( photo )           |  |  Games every Friday        |
++----------------------------+  | Name                       |  | [Voice][Video][Play][Mute] |
+| [x] Ana            online  |  | [ Friday Night           ] |  +----------------------------+
+| [x] Ben            online  |  | Description (optional)     |  | Members 7         [Invite] |
+| [x] Cat            in game |  | [ Games every Friday     ] |  | Ana  Owner                 |
+| [ ] Dev            offline |  |                            |  | Ben  Admin             ... |
+| [ ] Eli            online  |  | 3 people will be added     |  | Cat                    ... |
+|                            |  |                            |  +----------------------------+
+| 3 selected, up to 49       |  |                            |  | Who can invite: Everyone > |
+|                            |  |                            |  | [Leave]    [Delete group]  |
++----------------------------+  +----------------------------+  +----------------------------+
+```
+
+| Action | Owner | Admin | Member |
+|---|---|---|---|
+| Send messages, start calls and games, leave | Yes | Yes | Yes |
+| Invite people | Yes | Yes | Only if "Who can invite" is Everyone (default) |
+| Change name, photo, description, permissions | Yes | Yes | No |
+| Remove members, delete anyone's message | Yes | Yes, not the owner or other admins | No |
+| Make or remove admins, transfer ownership, delete the group | Yes | No | No |
+
+- **Adding a friend** puts them in the group at once, with a notification and a Leave option. **Someone who is not your friend** gets a request they must accept.
+- **When the owner leaves,** they choose a new owner. If they don't, the longest-serving admin takes over, then the longest-serving member.
+- **New members see messages from when they joined.** Older history stays private to those who were there.
+
+### 12.4 Call screens
+
+```
+Incoming (45 s ring)            Full call, phone                Only one person left
++----------------------------+  +----------------------------+  +----------------------------+
+|                            |  | v  Friday Night   12:04    |  | v  Friday Night   48:10    |
+|          ( A )             |  +-------------+--------------+  |                            |
+|          Ana               |  |    Ana      |    Ben       |  |          ( You )           |
+|  Video call, Friday Night  |  |   video     |   (B)        |  |                            |
+|  Ben and Cat are in        |  |   speaking  |   mic off    |  | Waiting for friends        |
+|                            |  +-------------+--------------+  | to join                    |
+|                            |  |    Cat      |    You       |  |                            |
+|                            |  | (C)         |   video      |  | The call stays open until  |
+|                            |  | reconnecting|              |  | you leave.                 |
+|                            |  +-------------+--------------+  |                            |
+| [ ] Join with camera       |  | [ Start game ]  [ Invite ] |  | [ Invite friends ]         |
+|                            |  | Mic   Cam   Chat   More    |  | Ben    online     [Invite] |
+| [ Decline ]     [ Join ]   |  |        [ Leave ]           |  | Mic   Cam      [ Leave ]   |
++----------------------------+  +----------------------------+  +----------------------------+
+```
+
+```
+Full call, desktop
++----------------------------------------------------------------+---------------------------+
+| Friday Night   12:04   5 people                       [Shrink] | People 5 | Chat | Games   |
++--------------------+--------------------+----------------------+---------------------------+
+|        Ana         |        Ben         |        Cat           | Ana  Host        speaking |
+|       video        |       (B)          |   (C) reconnecting   | Ben              mic off  |
++--------------------+--------------------+----------------------+ Cat          reconnecting |
+|        Dev         |        You         |  + Invite a friend   | Dev                       |
+|       video        |       video        |                      | You                       |
++--------------------+--------------------+----------------------+ --- Invited ---           |
+| NOW: no game.  [ Start game ]                                  | Eli  ringing     [Cancel] |
++----------------------------------------------------------------+---------------------------+
+| [Mic] [Cam] [Screen] [Invite] [Start game]             [Leave] | [ Invite friends ]        |
++----------------------------------------------------------------+---------------------------+
+```
+
+- **Voice or video:** the same call. "Voice" starts with the camera off, "Video" asks to turn yours on. Anyone can turn a camera on later.
+- **Joining always shows a choice,** and the camera preview is visible only to you. Your camera never turns on by itself.
+- **Per-person status:** Connected, Speaking, Mic off, Reconnecting, Playing, Watching.
+- **More than 9 people:** up to 9 tiles per page, speakers first.
+- **While you play or browse,** the call shrinks to the existing floating panel. Drag, resize, volumes and minimize work as they do now.
+
+### 12.5 In-call invitations
+
+```
++----------------------------------------+
+| Invite to this call            5 of 16 |
+| [ Search friends                     ] |
+| IN THIS GROUP                          |
+|  Eli    online               [ Ring ]  |
+|  Fay    in another call      [ Ring ]  |
+| OTHER FRIENDS                          |
+|  Gus    online               [ Ring ]  |
+|  Hal    offline            [ Notify ]  |
+| Gus can join this call but won't see   |
+| the Friday Night chat.                 |
+| Who can invite: Everyone in the call > |
++----------------------------------------+
+```
+
+- The host can limit inviting to "Only me" or lock the call.
+- Ringing stops after 45 s and becomes a missed call. The invitation still lets that person join while the call is live.
+- After a decline, the same person can be rung again after 60 s, at most three times per call.
+- **A guest in a group call gets the call, not the group's chat.** They see "Voice only. Ask to join the group to chat". Someone allowed to invite can add them in one tap.
+- **A call without a group** (friends picked by hand) offers "Make this a group" in its Chat tab.
+
+### 12.6 Start a game
+
+```
+1. Pick a game                  2. Pick people                  3. Waiting (everyone sees it)
++----------------------------+  +----------------------------+  +----------------------------+
+| Start a game      5 in call|  | <  Ludo            2 to 4  |  | Ana wants to play Ludo     |
+| Bingo          2-5    Good |  | PLAYERS 3 of 4             |  | Playing 3 of 4             |
+| Ludo           2-4    Good |  |  [x] You                   |  |  Ana   ready               |
+| Connect Square 2-4    Good |  |  [x] Ben                   |  |  Ben   ready               |
+| Draw & Guess   3-10   Good |  |  [x] Cat                   |  |  Cat   deciding            |
+| Chess          2      Good |  | WATCHING 2 of 20           |  |  Open slot         [Take]  |
+|                            |  |  [ ] Dev                   |  | Watching 2                 |
+| Alone in the call:         |  |  [ ] Eli                   |  |  Dev, Eli                  |
+| "Ludo needs 2 players.     |  | Rules: full rankings     > |  |                            |
+|  Invite 1 more."           |  |                            |  | [Play] [Watch] [Not now]   |
+| [ Invite friends ]         |  | [ Send invitation ]        |  | Ana: [Start now] [Cancel]  |
++----------------------------+  +----------------------------+  +----------------------------+
+```
+
+- **Step 1** lists every game. One that lacks players stays visible, saying how many more it needs, with Invite friends beside it. One that can't seat everybody says "2 will watch".
+- **Step 2** picks people for you: whoever played last, then those in the call longest. Someone in another game shows "In another game" and can't be picked. "Rules" opens the game's existing settings fields.
+- **Step 3** is a card over the call, not a new page. Nobody is moved until the game starts.
+
+### 12.7 Playing and watching during a call
+
+```
+Player, phone                   Spectator, phone                Call participant, not watching
++----------------------------+  +----------------------------+  +----------------------------+
+| <  LUDO  Your turn    0:24 |  | <  LUDO  Ana's turn   0:24 |  | v  Friday Night   31:20    |
+| [1 Ana 2/4][2 Ben 1/4] >   |  | WATCHING, 2 of you         |  | +- LUDO, LIVE -----------+ |
+|                            |  | [1 Ana 2/4][2 Ben 1/4] >   |  | | Ana, Ben, Cat          | |
+|          BOARD             |  |                            |  | | Ana's turn, 2 watching | |
+|                            |  |       BOARD (view only)    |  | | [ Watch ]              | |
+|        [ ROLL ]            |  |                            |  | +------------------------+ |
+| +- Call 5 --- Mic -- [^] -+|  | [ Play next game ]         |  |   Ana         Ben          |
+| Feed | Chat | Call         |  | [ Stop watching ]          |  |   Dev         You          |
+|                            |  | +- Call 5 --- Mic -- [^] -+|  | Mic   Cam   Chat  [Leave]  |
++----------------------------+  +----------------------------+  +----------------------------+
+```
+
+- **Compact game status:** the "LIVE" card on the call screen, one line in the floating panel, and the live bar in the group. For a player it reads **Return to game**, and "Your turn" in the game's accent when it is.
+- **Phone calls during play:** a 44 px strip above the tabs, not a panel over the board. The Call tab opens the people list.
+- **Leaving the call while playing** asks: "Leave the call only" (default) or "Leave the call and forfeit". Leaving the game never leaves the call.
+
+### 12.8 After the game
+
+```
++------------------------------------------------------------+
+|                       BEN WINS!                            |
+|  1  Ben    4 home   3 captures                             |
+|  2  Ana    2 home   5 captures                             |
+|  3  Cat    1 home   0 captures              Lasted 14:02   |
+|  Your record: 12 played, 5 won, most captures 7            |
++------------------------------------------------------------+
+|  [ Play again ]            [ Choose another game ]         |
+|  [ Invite more friends ]   [ Continue hanging out ]        |
++------------------------------------------------------------+
+|  Call: Ana, Ben, Cat, Dev, Eli are here                    |
++------------------------------------------------------------+
+
+When someone proposes, the buttons are replaced for everyone:
++------------------------------------------------------------+
+|  Dev wants to play Chess      Playing 1 of 2               |
+|  [ Play ]     [ Watch ]     [ Not now ]            1:42    |
++------------------------------------------------------------+
+```
+
+- **Players and spectators see the same screen.** Spectators have no record line.
+- **Play again** proposes the same game and rules, with the same players picked. It starts as soon as they all accept, so it is as quick as today's rematch.
+- **Choose another game** opens 12.6 at step 1. **Anyone in the call** can use it, spectators included.
+- **Continue hanging out** closes the result for you and shows the call. Nobody else is moved.
+- **If nobody acts for 60 s,** the result shrinks to a "Ludo finished, Ben won" chip and the call takes the screen. A declined or expired proposal does the same.
+- **Not in a call?** The screen is the same, and the last button reads "Back to chat" or "Back to Play".
+
+## 13. User journeys
+
+**From an active call**
+1. Tap Start game, choose a game, check the players, send.
+2. Everyone in the call gets the card and answers Play, Watch or Not now.
+3. The game starts 3 s after every chosen player has accepted. The proposer can also press Start now once the minimum is reached.
+4. Players and spectators go to the game. Everyone else stays on the call screen and sees the LIVE card.
+5. The result screen appears, then the next proposal or back to the call.
+
+**From a group chat**
+1. Tap Play in the header, choose a game, send. An invite card appears in the chat, and members are notified according to their settings.
+2. Slots go to whoever taps Play first. When it's full, Play becomes "Wait for a slot".
+3. The proposer starts it once the minimum is reached. It starts by itself when all slots are filled.
+4. **Members who ignore the card are not moved, not added and not counted.** They can still tap Watch later.
+5. If the group has a live call, the invitation also shows inside that call. If it has none, the game runs without one, and Voice call is one tap away.
+6. The card turns into the result when the game ends.
+
+**Role changes**
+
+| From → to | When | How |
+|---|---|---|
+| Undecided → player | Proposal open, slot free | Play |
+| Undecided → waiting for a slot | Proposal open, all slots taken | Wait for a slot; offered in order when someone drops out |
+| Player → spectator | Before the start | Change to Watch, no penalty |
+| Player → spectator | During the game | Leave game counts as a forfeit (as today), then Watch is offered |
+| Spectator → player | During the game | Depends on the game, see below |
+| Spectator → player | After the game | "Play next game" adds you to the picked players of the next proposal |
+
+**Spectating each game.** Engines fix their players at the start, so joining midway is only offered where it is fair:
+
+| Game | Spectators see | Joining a running game |
+|---|---|---|
+| Bingo | Called numbers, whose turn, line counts. Boards stay hidden until the end. | Next game (boards are already dealt) |
+| Ludo | The full board, dice and moves | Next game |
+| Connect Square | The full board and scores | Next game |
+| Draw & Guess | The canvas and the masked word, never the word itself. Can't guess. | **Yes, from the next round,** with 0 points, if fewer than 10 are playing |
+| Chess | The board, clocks and moves. White at the bottom, can flip. | Next game |
+
+## 14. State diagrams
+
+### 14.1 Call session
+
+```mermaid
+stateDiagram-v2
+  [*] --> Waiting: someone starts a call
+  Waiting --> Active: second person connects
+  Active --> Waiting: only one person remains
+  Active --> Active: someone joins, leaves or is invited
+  Waiting --> Grace: last person loses connection
+  Active --> Grace: everyone loses connection
+  Grace --> Waiting: one person returns within 60 s
+  Grace --> Active: two or more return within 60 s
+  Waiting --> Ended: last person taps Leave
+  Grace --> Ended: 60 s with nobody connected
+  Active --> Ended: host ends the call for everyone
+  Ended --> [*]: history kept, media room deleted
+```
+
+- **There is no "game" state here,** on purpose.
+- **Waiting has no time limit.** After 10 minutes alone, a quiet reminder offers to invite someone or turn off the camera. It never ends the call.
+- `Waiting`, `Active` and `Grace` are worked out from who is connected. Only live or ended is stored.
+
+### 14.2 Person in a call
+
+```mermaid
+stateDiagram-v2
+  [*] --> Joining
+  Joining --> Connected
+  Joining --> Left: gave up or failed
+  Connected --> Reconnecting: connection lost
+  Reconnecting --> Connected: back within 60 s
+  Reconnecting --> Left: 60 s passed
+  Connected --> Left: taps Leave
+  Connected --> Removed: host removes them
+  Left --> Joining: rejoins while the call is live
+  Removed --> [*]: needs a new invitation from the host
+```
+
+**Host.** The person who started the call is host. Only the host can remove people, lock the call, limit inviting, mute spectators or end it for everyone.
+- When the host leaves, the role passes to the person connected longest, with a small notice. **The call continues.**
+- When the host loses connection, the handover waits 60 s.
+- A returning host doesn't take the role back.
+- "End for everyone" is under More and asks to confirm. The red button is always just Leave.
+
+### 14.3 Call invitation
+
+```mermaid
+stateDiagram-v2
+  [*] --> Ringing
+  Ringing --> Accepted: Join
+  Ringing --> Declined: Decline
+  Ringing --> Missed: 45 s
+  Ringing --> Cancelled: inviter cancels
+  Missed --> Accepted: joins while the call is live
+  Missed --> Closed: call ends
+  Ringing --> Closed: call ends
+  Accepted --> [*]
+  Declined --> [*]
+  Cancelled --> [*]
+  Closed --> [*]
+```
+
+### 14.4 Game proposal
+
+```mermaid
+stateDiagram-v2
+  [*] --> Open: someone proposes a game
+  Open --> Open: people answer or change their answer
+  Open --> Starting: all chosen accept, or proposer starts with enough players
+  Starting --> Started: game session created
+  Starting --> Open: a player is no longer available
+  Open --> Cancelled: proposer cancels
+  Open --> Expired: 3 min in a call, 15 min in a chat
+  Started --> [*]
+  Cancelled --> [*]
+  Expired --> [*]
+```
+
+- **Two proposals at the same moment:** the first wins. The second person sees "Ana just suggested Chess" with the card.
+- **The proposer leaves:** the first person who accepted takes over. If nobody has accepted, the proposal is cancelled.
+- **Checked again at the start:** enough players, each still allowed, none in another game. If someone isn't available, the card says who and stays open.
+
+### 14.5 One person's answer
+
+```mermaid
+stateDiagram-v2
+  [*] --> Invited
+  Invited --> Playing: Play, slot free
+  Invited --> WaitingForSlot: Play, slots full
+  Invited --> Watching: Watch
+  Invited --> Declined: Not now
+  Playing --> Watching: changes their mind
+  Playing --> Declined: changes their mind
+  WaitingForSlot --> Playing: a slot opens and they confirm
+  WaitingForSlot --> Watching: game starts without them
+  Watching --> Playing: slot free before the start
+  Declined --> Playing: changes their mind before the start
+  Playing --> GamePlayer: game starts
+  Watching --> SessionSpectator: game starts
+```
+
+### 14.6 One hangout, several games
+
+```mermaid
+stateDiagram-v2
+  state "Call (stays live throughout)" as Call {
+    [*] --> Hanging_out
+    Hanging_out --> Proposing: anyone suggests a game
+    Proposing --> Hanging_out: declined, cancelled or expired
+    Proposing --> Game_running: enough players accept
+    Game_running --> Showing_result: game finishes
+    Showing_result --> Proposing: play again or another game
+    Showing_result --> Hanging_out: continue hanging out, or 60 s
+  }
+```
+
+This is what the interface shows, worked out from the call, the open proposal and the latest session. It is **not a stored status**, so no bug in a game can leave a call stuck.
+
+## 15. Empty, loading, error and reconnect states
+
+| Where | State | What the user sees |
+|---|---|---|
+| Chats | Empty | "No chats yet. Message a friend or create a group." New chat, New group |
+| Chats | Loading | Skeleton rows. The cached list shows at once if there is one |
+| Conversation | New group | "You created Friday Night." Voice call, Start game, Invite |
+| Conversation | Offline | "Offline. Messages will send when you're back." Queued messages show a clock |
+| Conversation | Removed while open | "You're no longer in this group." Back to chats |
+| Search | Nothing found | "No messages match 'pizza'." |
+| Upload | Too large or wrong type | Said before uploading: "Images up to 10 MB" |
+| Call | Connecting | Tiles with avatars, "Connecting..." and Cancel |
+| Call | Microphone blocked | You join as a listener: "Your microphone is blocked. How to allow it" (exists today) |
+| Call | Your connection drops | "Reconnecting..." over the call. Retries for about 30 s, then a Rejoin button |
+| Call | Someone else drops | Their tile dims: "Reconnecting". Removed after 60 s |
+| Call | Call full | "This call is full (16)." |
+| Call | Ended before you joined | "This call has ended." Call back |
+| Call | Calls unavailable | Call buttons hidden. Chat and games still work |
+| Proposal | Not enough players | "Draw & Guess needs 3 players. Invite 1 more." Invite friends |
+| Proposal | Someone unavailable at start | "Cat is in another game. Pick someone else or wait." |
+| Proposal | Expired | The card turns grey: "No game this time." Suggest again |
+| Game | Player's connection drops | Player: "Reconnecting... your turn timer is still running." Others: Offline badge. **Their call tile is separate and may still be connected** |
+| Game | Player opened another page | Others see "Away". The player's call panel shows "Return to game" |
+| Game | Spectator's connection drops | Reconnects and catches up on its own; players aren't told |
+| Game | Spectator places full | "20 people are already watching." |
+
+## 16. Phone and desktop
+
+| | Phone (< 768 px) | Tablet (768–1023 px) | Desktop (≥ 1024 px) |
+|---|---|---|---|
+| Chats | One screen at a time | List and conversation | List, conversation and About |
+| Call | Full screen, 2 tiles per row | Full screen, 3 per row | Tiles with a side panel |
+| Call while playing | 44 px strip and a Call tab | Floating panel | Floating panel |
+| Start a game, invite | Bottom sheet | Dialog | Dialog |
+| Proposal card | Bottom sheet over the call, inline in chat | Card in the call | Card in the call bar |
+| Result | Full-width sheet | Overlay | Overlay on the board |
+
+- Section 5.5 applies to every new screen: contrast, 44 px targets, keyboard use and reduced motion.
+- **New for social screens:** new messages and proposals are announced politely to screen readers; an incoming call is announced at once and takes focus; Escape shrinks a call but never leaves it.
+
+## 17. Reusable components
+
+| Component | Used in | Based on |
+|---|---|---|
+| `ConversationList`, `ConversationRow` | Chats | New |
+| `MessageList`, `MessageBubble`, `MessageComposer` | Conversations, the call's Chat tab, the in-game chat | New; replaces `ChatPanel` outside room lobbies |
+| `CallCard`, `ProposalCard`, `ResultCard` | Chat, call, result screen | New, one design with three sizes |
+| `LiveBar` | Group header, Play page, floating panel | New |
+| `CallStage`, `CallControls`, `ParticipantTile` | Full call | Existing `VideoTile`, `call-icons` |
+| `CallPanel` (floating) | Everywhere else | Existing; gains the game status line |
+| `CallStrip` | Phone, during a game | New |
+| `IncomingCallDialog` | App-wide | New |
+| `PeoplePicker` | New group, new call, invite, choose players | Existing `FriendSearch` and friends store |
+| `GamePicker`, `PlayerSlots` | Start game | Existing catalog and `ConfigFields` |
+| `PostGameOverlay` | Every game | Existing `ResultBanner`, `PlayerRecord`; replaces `RematchControl` for proposal games |
+| `SpectatorBar` | `GameShell` | New |
+| `PresenceDot` | Everywhere | Existing `Avatar`; adds in call and away |
+
+## 18. Frontend architecture
+
+```
+apps/web/src/core/
+  conversations/   list, thread, composer, group management; store + outbox
+  calls/           existing; keyed by callId instead of roomId; adds call page, invitations, waiting
+  proposals/       game picker, player slots, proposal card, store
+  game-sessions/   existing; adds spectator role, SpectatorBar, PostGameOverlay
+  activity/        LiveBar and "what is happening here", read-only, combines the others
+```
+
+- **One store per lifecycle.** `activity` reads from them and owns nothing. No component writes to two stores to keep them in step; the server's events do that.
+- **`CallDock` stays mounted in the app layout,** outside the routes. Moving between chat, call and game never reconnects the call.
+- **Game modules change little.** They still never import `core`. `GameSessionViewProps` gains `viewerRole: 'player' | 'spectator'` and a `postGame` slot. With `private` state empty, views show the board without controls. Each view must be checked for this: Bingo expects its own board, and Chess chooses a side from yours.
+- **Going to a game:** only accepted players and people who chose Watch are moved. Today `session:started` moves everyone who receives it, which stays correct because it is sent only to players; spectators get their own signal.
+- **Sending messages:** shown at once with a client id, then confirmed. A retry with the same id can't send twice.
+- **Loading:** Chats and the call page are separate bundles. LiveKit is still loaded only when joining a call.
+
+## 19. Backend design
+
+### 19.1 Modules and direction of dependency
+
+```mermaid
+flowchart LR
+  proposals --> calls
+  proposals --> conversations
+  proposals --> rooms
+  rooms --> sessions[game-sessions]
+  spectators --> sessions
+  spectators -. access check .-> proposals
+  calls --> conversations
+  activity -. reads .-> calls
+  activity -. reads .-> proposals
+  activity -. reads .-> sessions
+```
+
+- `calls` never imports games, proposals or sessions. `game-sessions` never imports calls or conversations. An architecture test enforces both, like the existing game boundaries.
+- The spectator check goes through a small access function that `proposals` registers at startup, so `game-sessions` doesn't import it.
+- Anything flowing the other way uses the existing `platformEvents` bus.
+
+### 19.2 Entities
+
+| Entity | Main fields |
+|---|---|
+| `Conversation` | kind `DIRECT`/`GROUP`, `directKey` (unique pair), name, avatar, description, `invitePolicy`, `lastSeq`, `deletedAt` |
+| `ConversationMember` | role `OWNER`/`ADMIN`/`MEMBER`, status `INVITED`/`ACTIVE`/`LEFT`/`REMOVED`, `visibleFromSeq`, `lastDeliveredSeq`, `lastReadSeq`, notifications `ALL`/`MENTIONS`/`NONE` |
+| `Message` | `seq` (unique per conversation), kind `TEXT`/`MEDIA`/`SYSTEM`/`CALL`/`PROPOSAL`, body (up to 2,000 characters), `replyToId`, `clientId` (unique per author), `refId`, edited and deleted times |
+| `MessageReaction` | message, user, emoji (unique together) |
+| `Attachment` | uploader, storage key, type, size, dimensions, status `PENDING`/`READY`/`REJECTED` |
+| `CallSession` | `conversationId?`, `roomId?`, `hostId`, `invitePolicy`, `locked`, `spectatorsMuted`, start and end times, end reason |
+| `CallParticipant` | first joined, last left, status `JOINED`/`LEFT`/`REMOVED` |
+| `CallInvitation` | inviter, invitee, status, `ringUntil` |
+| `GameProposal` | `callId?`, `conversationId?`, `gameId`, config, `proposerId`, status, `expiresAt`, `sessionId?` |
+| `GameProposalResponse` | user, answer `INVITED`/`PLAYING`/`WAITING`/`WATCHING`/`DECLINED`, `answeredAt` (orders slots) |
+| `SessionSpectator` | session, user, joined, left |
+| `UserBlock`, `Report` | who, whom; what, why, status |
+
+**Database rules that prevent races:**
+- One live `CallSession` per conversation, and one open `GameProposal` per call and per conversation (partial unique indexes).
+- Answers lock the proposal row, so two people can't take the last slot. Rooms already do this for seats.
+- Read state is one number per member, not one row per message.
+
+**How a proposal becomes a game:**
+- Accepted players go into a private `GameRoom` with the new origin `PROPOSAL`, and `gameSessionService.start(roomId, null)` starts it. Results, history, stats, timers and reconnects work unchanged.
+- Play again with the same players reuses that room, so `matchNumber` still rotates who starts and swaps chess colours. A different line-up gets a new room.
+- The room closes when it is replaced, or 10 minutes after its last game.
+
+**Existing room calls:** a call opened from a room lobby becomes a `CallSession` with a `roomId`.
+- Leaving a custom room no longer ends your call.
+- In a quick match with strangers, leaving the match still leaves its call.
+- Being kicked from a room still removes you from the call that started there.
+
+### 19.3 Events
+
+| Area | Client → server | Server → client |
+|---|---|---|
+| Conversations | `conversation:subscribe`, `message:send`, `message:read`, `conversation:typing` | `conversation:updated`, `message:new`, `message:updated`, `conversation:receipt`, `conversation:typing` |
+| Calls | `call:join`, `call:leave` | `call:state`, `call:invited`, `call:invitation:updated`, `call:host:changed`, `call:ended` |
+| Proposals | – (HTTP) | `proposal:opened`, `proposal:updated`, `proposal:closed` |
+| Sessions | `session:subscribe` (now also spectators) | existing events, plus `session:spectators`, `session:watch:started` |
+
+Creating, inviting, answering and managing use HTTP, like rooms today. Messages, typing and presence use the socket.
+
+**New channels:** `conversation:<id>`, `call:<id>`, and `session:<id>:spectators`, which receives public state only.
+
+### 19.4 Flow: two games in one call
+
+```mermaid
+sequenceDiagram
+  actor Ana
+  actor Dev
+  participant P as proposals
+  participant S as game-sessions
+  participant C as calls
+  Note over C: Call live with Ana, Ben, Cat, Dev, Eli
+  Ana->>P: propose Ludo to Ben and Cat
+  P-->>Dev: proposal opened, Play or Watch
+  Dev->>P: Watch
+  P->>P: Ben and Cat accept
+  P->>S: create room with 3 players and start
+  S-->>Ana: session started
+  S-->>Dev: watch started
+  S->>S: game finishes, results saved
+  S-->>P: session ended (event bus)
+  S-->>Ana: result
+  Note over C: The call received no message at all
+  Dev->>P: propose Chess to Ben
+  P->>P: Ben accepts
+  P->>S: create room with 2 players and start
+  S-->>Dev: session started
+```
+
+### 19.5 Running it in production
+
+- **Call presence:** the socket announcement stays, for speed. Every 30 s, and at startup, the server compares each live call with LiveKit's participant list and corrects any difference. A restart therefore no longer loses track of calls.
+- **Single API instance:** still required. New timers (ringing, grace, proposal expiry) are stored as times in the database and picked up again after a restart, as game deadlines are.
+- **LiveKit usage** grows, because calls now outlast games and one person can wait alone. Check the plan's participant-minute allowance before phase S1 ships.
+- **Deploy order:** the web app deploys automatically and the API doesn't, so each phase ships the API first. The old `/api/calls/rooms/:roomId/token` route stays for one release.
+
+## 20. Security and authorization
+
+**The server checks every action.** Hidden buttons are never the protection.
+
+| Action | Allowed when |
+|---|---|
+| Read or send in a conversation | Active member; reading starts at `visibleFromSeq` |
+| Get a call token | Active member of the call's group, holder of a valid invitation, or member of the call's room; not removed; call not full or locked |
+| Invite to a call | In the call now, the policy allows it, and the invitee is your friend (or in the same group) |
+| Remove, lock, mute spectators, end the call | Call host |
+| Propose a game | In the call, or an active group member |
+| Answer a proposal | You were invited, or you belong to its call or group |
+| Make a game move | Active `GamePlayer` in that session (exists) |
+| Watch | You belong to the proposal's call or group, or were invited to it. Never open to everyone |
+
+- **Spectators can't act or peek.** They have no `GamePlayer` row, so the runtime refuses their moves. They get `getPublicState` only, never private state. A test per game checks that neither the state nor any event sent to spectators reveals Bingo boards or the drawing word.
+- **The drawing word in chat.** Room chat is already off in Draw & Guess. During that game its **active players** also can't post in the linked group; spectators and other members can, because they don't know the word. Voice and private messages can't be policed: the drawer sees "Don't say the word!".
+- **Removed from a call means out.** Today a removed person could reconnect with a token that is still valid (up to 10 minutes). Tokens drop to 2 minutes, and the LiveKit check removes anyone who shouldn't be there.
+- **Muted spectators** are muted through LiveKit permissions, not only in the interface.
+- **Blocking:** no messages, calls, invitations or proposals in either direction. In shared groups, the blocked person's messages are hidden behind "Blocked". If a blocked person is in a call, you are warned before joining.
+- **Friends of friends:** any participant can invite, so you may meet strangers in a call. The join screen lists who is in it first.
+- **Limits:** messages 5 per second; invitations 20 per minute; new groups 10 per hour; uploads 30 per hour; all per user, on top of today's limits.
+- **Files:**
+  - Images up to 10 MB (JPEG, PNG, WebP, GIF) and PDF or text up to 20 MB. No video at first.
+  - Uploads use short-lived signed links. The server checks the real file type and re-encodes images, which removes location data.
+  - Files are served from a separate domain through expiring links, for members only.
+- **Messages are shown as plain text** with safe links, never as HTML. No link previews at first, because fetching them would expose the server to abuse.
+- **Privacy:** calls are never recorded. Call history keeps who, when and how long. Chat is protected in transit but **not end-to-end encrypted**, and the interface won't claim it is. Read receipts and online status can be turned off.
+
+## 21. Acceptance scenarios
+
+| | Scenario | What happens | Group | Call | Game |
+|---|---|---|---|---|---|
+| **A** | Seven friends, group, call, Draw & Guess | Ana creates the group (12.3), taps Video call, six join. Start game → Draw & Guess, seven of ten slots, all accept, it starts. The result shows over the live call | Active | Live throughout | Runs, finishes |
+| **B** | Three play Ludo, two watch | Ana picks Ben and Cat. Dev and Eli choose Watch. Moves from Dev or Eli are refused by the server. All five keep talking | – | Live, 5 | 3 players, 2 spectators |
+| **C** | New friend joins an active call | Ben opens Invite and rings Gus. Gus joins the call as neither player nor spectator, and sees the LIVE card with Watch | Gus isn't added | 5 → 6 people | Unaffected |
+| **D** | Game ends, then Chess | On the result screen Dev picks Chess and Ben. Ben accepts, the others watch or stay in the call | – | Same call ID throughout | Session 1 finished, session 2 starts |
+| **E** | Nobody wants another game | Everyone taps Continue hanging out, or 60 s pass. The proposal expires and the result becomes a chip | – | Live | Finished, room closes later |
+| **F** | One person remains | Four leave. The last sees "Waiting for friends to join" and can invite. No time limit | – | Waiting, not ended | – |
+| **G** | Game invitation from a group | Ana sends Bingo to the group. Three tap Play, one taps Watch, three ignore it. Only Ana and those four are moved | Active, card in chat | None needed | 4 players with Ana, 1 spectator |
+| **H** | Player drops from the game, stays in the call | Cat's game connection fails. The game shows Offline and Cat's timer runs. Cat's call tile stays connected, since it is a separate connection. "Return to game" brings Cat back | – | Cat connected | Cat offline, then back |
+| **I** | Player leaves the call, game continues | Ben picks "Leave the call only". Ben's tile goes; Ben's seat and turns stay | – | Live for the others | Unaffected |
+
+Each scenario becomes an automated browser test and must pass before its phase is done.
+
+## 22. Roadmap for Part 2
+
+Calls and games come first: after S3, the core idea (call, play, play again, keep talking) works end to end, before any chat is built.
+
+| Phase | Scope | Size | Needs | Proves |
+|---|---|---|---|---|
+| **S1: Independent calls** (built) | `CallSession`, participants, invitations, waiting screen, host handover, call page, blocking, moving room calls over, LiveKit checks | L | – | C, F |
+| **S2: Spectators** | `SessionSpectator`, spectator channel, `viewerRole` in all five games, secrecy tests, "away" status | M | – | Part of B |
+| **S3: Proposals and result screen** | Proposals, start from a call, player slots, `PostGameOverlay`, repeat games | L | S1, S2 | B, D, E, H, I |
+| **S4: Conversations** | Chats tab, direct and group text chat, roles, read state, typing, replies, reactions, notifications, reporting | L | S1 (blocking) | – |
+| **S5: Group hub** | Calls and games from a group, invite cards, live bar, "Make this a group" | M | S3, S4 | A, G |
+| **S6: Media and search** | Photos, files, group photos, message search | M | S4, storage account | – |
+| **S7: Reach and polish** | Notifications and ringing when PlayBits is closed, joining Draw & Guess midway, 16-person and 50-member load tests | M | S5 | – |
+
+- Each phase is its own branch and PR, and ships only with the full test suite passing.
+- **Until S7, calls ring only while PlayBits is open in a browser tab.** On iPhones, closed-app notifications also need the site added to the Home Screen.
+- **Effect on Part 1:** S2 replaces the spectator work in phase 5. Ratings and the rest of phases 5 and 6 come after S5.
+
+**Main risks:**
+
+| Risk | Answer |
+|---|---|
+| Moving live calls from rooms to call sessions breaks today's calls | S1 changes no game code; the existing call tests must pass before and after |
+| A spectator sees something secret | One secrecy test per game, before spectating is turned on for it |
+| Phone browsers pause calls in the background | Test on real Android and iPhone devices in S1; the call rejoins on return |
+| Chat grows into a project of its own | S4 is text only; media, search and closed-app notifications come later |
+
+## 23. Decisions to approve
+
+| # | Question | Recommendation |
+|---|---|---|
+| 1 | Build order | Calls and games first (S1–S3), then chat (S4–S6) |
+| 2 | Joining a game midway | Only Draw & Guess. In the others, "Play next game" |
+| 3 | Who can invite to a call | Everyone in it. The host can restrict it |
+| 4 | Guests in a group call | They get the call but not the group's chat |
+| 5 | Group chat during Draw & Guess | Off for active players, on for everyone else |
+| 6 | Old messages for new group members | Hidden; they see messages from when they joined |
+| 7 | Media storage (S6 only) | Cloudflare R2. Needs an account you create |

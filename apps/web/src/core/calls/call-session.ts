@@ -24,7 +24,7 @@ export type DisconnectOutcome =
   /** LiveKit closed the call because the page is unloading: resume after a refresh. */
   | { kind: 'page-leave' }
   /** The server ended it (removed, room gone, joined elsewhere): do not retry. */
-  | { kind: 'final'; message: string | null }
+  | { kind: 'final'; message: string | null; replaced: boolean }
   /** Connection lost: try to rejoin. */
   | { kind: 'retry' };
 
@@ -84,7 +84,9 @@ const FINAL_DISCONNECTS = new Set<DisconnectReason | undefined>([
 export function classifyDisconnect(reason: DisconnectReason | undefined): DisconnectOutcome {
   // leave() never reports, so a client-initiated close comes from LiveKit's page-leave handler.
   if (reason === DisconnectReason.CLIENT_INITIATED) return { kind: 'page-leave' };
-  if (FINAL_DISCONNECTS.has(reason)) return { kind: 'final', message: describeDisconnect(reason) };
+  if (FINAL_DISCONNECTS.has(reason)) {
+    return { kind: 'final', message: describeDisconnect(reason), replaced: reason === DisconnectReason.DUPLICATE_IDENTITY };
+  }
   return { kind: 'retry' };
 }
 

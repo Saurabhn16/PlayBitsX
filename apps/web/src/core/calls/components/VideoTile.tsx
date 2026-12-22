@@ -33,6 +33,22 @@ export function ParticipantAvatar({ participant, size }: { participant: CallPart
   );
 }
 
+type AttachableTrack = NonNullable<ReturnType<NonNullable<ReturnType<typeof getCallSession>>['videoTrack']>>;
+
+/** Owns its <video> element, so a remounted element always gets the track attached again. */
+function TrackVideo({ track, className }: { track: AttachableTrack; className: string }) {
+  const ref = useRef<HTMLVideoElement>(null);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    track.attach(el);
+    return () => {
+      track.detach(el);
+    };
+  }, [track]);
+  return <video ref={ref} autoPlay playsInline muted className={className} />;
+}
+
 interface VideoTileProps {
   participant: CallParticipant;
   /** Main tile: prefers a screen share and shows the full name bar. */
@@ -43,21 +59,11 @@ interface VideoTileProps {
 }
 
 export function VideoTile({ participant, main = false, pinned = false, onSelect, className }: VideoTileProps) {
-  const videoRef = useRef<HTMLVideoElement>(null);
   // Re-render on media changes so the current track is picked up after republish/reconnect.
   useCallStore((s) => s.version);
   const showScreen = main && participant.screenSharing;
   const source = showScreen ? 'screen' : 'camera';
   const track = participant.cameraEnabled || showScreen ? getCallSession()?.videoTrack(participant.identity, source) : undefined;
-
-  useEffect(() => {
-    const el = videoRef.current;
-    if (!track || !el) return;
-    track.attach(el);
-    return () => {
-      track.detach(el);
-    };
-  }, [track]);
 
   const avatarSize = main ? 56 : 28;
   const Wrapper = onSelect ? 'button' : 'div';
@@ -73,15 +79,13 @@ export function VideoTile({ participant, main = false, pinned = false, onSelect,
         'ring-1 ring-white/10 transition-[box-shadow] duration-150',
         participant.isSpeaking && 'ring-2 ring-emerald-400 shadow-[0_0_18px_rgba(52,211,153,0.35)]',
         onSelect && 'cursor-pointer hover:ring-white/30',
+        participant.away && 'opacity-50',
         className,
       )}
     >
       {track ? (
-        <video
-          ref={videoRef}
-          autoPlay
-          playsInline
-          muted
+        <TrackVideo
+          track={track}
           className={cn(
             'h-full w-full',
             showScreen ? 'object-contain' : 'object-cover',
@@ -103,7 +107,7 @@ export function VideoTile({ participant, main = false, pinned = false, onSelect,
           main ? 'px-2 pt-4 pb-1.5 text-xs' : 'px-1 pt-3 pb-0.5 text-[10px]',
         )}
       >
-        {!participant.micEnabled ? (
+        {participant.away ? null : !participant.micEnabled ? (
           <MicOffIcon className="shrink-0 text-rose-400" aria-label="Microphone off" />
         ) : (
           <SpeakingBars active={participant.isSpeaking} className={main ? '' : 'h-2'} />
@@ -111,6 +115,7 @@ export function VideoTile({ participant, main = false, pinned = false, onSelect,
         <span className="truncate font-semibold">
           {participant.name}
           {participant.isLocal && <span className="font-normal text-white/60"> (you)</span>}
+          {participant.away && main && <span className="font-normal text-white/60"> · reconnecting…</span>}
         </span>
         {participant.screenSharing && <ScreenIcon className="ml-auto shrink-0 text-sky-300" aria-label="Sharing screen" />}
         {pinned && <PinIcon className={cn('shrink-0 text-amber-300', !participant.screenSharing && 'ml-auto')} aria-label="Pinned" />}

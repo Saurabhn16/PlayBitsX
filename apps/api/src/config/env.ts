@@ -45,7 +45,7 @@ const EnvSchema = z.object({
   LIVEKIT_API_KEY: optionalString,
   LIVEKIT_API_SECRET: optionalString,
   /** Lifetime of call join tokens; LiveKit refreshes tokens of connected clients itself. */
-  LIVEKIT_TOKEN_TTL_SECONDS: z.coerce.number().int().min(60).max(3600).default(600),
+  LIVEKIT_TOKEN_TTL_SECONDS: z.coerce.number().int().min(60).max(3600).default(120),
   CORS_ORIGIN: z
     .string()
     .default('http://localhost:5173')

@@ -77,6 +77,13 @@ describe('architecture boundaries (api)', () => {
     ).toEqual([]);
   });
 
+  it('calls know nothing about games or sessions, and sessions nothing about calls', () => {
+    const uses = (from: string, to: RegExp) =>
+      files.filter((f) => f.rel.startsWith(from)).flatMap((f) => f.imports.filter((i) => to.test(i.target ?? '')).map((i) => `${f.rel} → ${i.spec}`));
+    expect(uses('core/calls/', /^(games|core\/(game-|rooms|matchmaking))/)).toEqual([]);
+    expect(uses('core/game-sessions/', /^core\/calls/)).toEqual([]);
+  });
+
   it('infrastructure does not depend on core; shared depends on neither', () => {
     expect(violations((f, _s, t) => f.layer === 'infrastructure' && (t?.startsWith('core') ?? false))).toEqual([]);
     expect(

@@ -9,8 +9,9 @@ import { cn, timeAgo } from '../../../shared/utilities/format';
 import { useNotificationsStore } from '../notifications.store';
 
 function targetOf(n: NotificationDto): string | null {
-  const data = n.data as { sessionId?: string; roomId?: string };
+  const data = n.data as { sessionId?: string; callId?: string };
   if (n.type === 'GAME_RESULT' && data.sessionId) return routes.match(data.sessionId);
+  if (n.type === 'MISSED_CALL' && data.callId) return routes.call(data.callId);
   return null;
 }
 

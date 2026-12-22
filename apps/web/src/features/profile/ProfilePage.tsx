@@ -1,24 +1,33 @@
 import { Link, useParams } from 'react-router';
 import { api } from '../../core/api';
+import { useCurrentUser } from '../../core/auth/auth.store';
+import { CallFriendButtons } from '../../core/calls/components/CallFriendButtons';
+import { useFriendsStore } from '../../core/friends/friends.store';
 import { useGameModules } from '../../core/game-sessions/game-modules';
 import { MatchList } from '../../core/history/pages/HistoryPages';
-import { Avatar, Card, EmptyState, PageSpinner } from '../../shared/components/ui';
+import { Avatar, Button, Card, EmptyState, PageSpinner } from '../../shared/components/ui';
 import { routes } from '../../shared/constants/routes';
 import { useResource } from '../../shared/hooks/use-resource';
+import { blockPlayer, unblockPlayer } from './BlockedPlayers';
 
 export function ProfilePage() {
   const { username = '' } = useParams();
   const modules = useGameModules();
   const profile = useResource(() => api.profiles.get(username), [username]);
+  const me = useCurrentUser();
+  const friends = useFriendsStore((s) => s.friends);
+  const blocks = useResource(() => api.blocks.list(), []);
 
   if (profile.loading && !profile.data) return <PageSpinner />;
   if (!profile.data) return <Card>{profile.error?.message ?? 'Player not found'}</Card>;
   const p = profile.data;
+  const isFriend = friends.some((f) => f.user.id === p.user.id);
+  const isBlocked = blocks.data?.some((u) => u.id === p.user.id) ?? false;
 
   return (
     <div className="space-y-6">
       <Card>
-        <div className="flex items-center gap-5">
+        <div className="flex flex-wrap items-center gap-5">
           <Avatar user={p.user} size={72} presence={p.presence} />
           <div>
             <h1 className="text-2xl font-bold">{p.user.displayName}</h1>
@@ -27,6 +36,19 @@ export function ProfilePage() {
             </p>
             {p.bio && <p className="mt-2 text-sm">{p.bio}</p>}
           </div>
+          {p.user.id !== me.id && blocks.data && (
+            <div className="ml-auto flex items-center gap-1">
+              {isFriend && <CallFriendButtons user={p.user} />}
+              <Button
+                size="sm"
+                variant="ghost"
+                className="min-h-10"
+                onClick={async () => (await (isBlocked ? unblockPlayer : blockPlayer)(p.user)) && void blocks.reload()}
+              >
+                {isBlocked ? 'Unblock' : 'Block'}
+              </Button>
+            </div>
+          )}
         </div>
       </Card>
       <Card title="Stats">

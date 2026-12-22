@@ -46,6 +46,7 @@ beforeAll(async () => {
   callsService.setAdmin({
     removeParticipant: async (room, identity) => void admin.removed.push([room, identity]),
     deleteRoom: async (room) => void admin.deleted.push(room),
+    listParticipants: async () => null,
   });
 });
 afterAll(async () => {
@@ -76,14 +77,16 @@ describe('call tokens', () => {
     const { room, ps } = await roomWith(2);
     const res = await ps[1]!.api.post<CallTokenDto>(`/api/calls/rooms/${room.id}/token`);
     expect(res.status).toBe(200);
-    expect(res.body).toMatchObject({ url: 'ws://livekit.test:7880', roomName: callRoomName(room.id), identity: ps[1]!.id });
+    expect(res.body).toMatchObject({ url: 'ws://livekit.test:7880', roomName: callRoomName(res.body.callId), roomId: room.id, identity: ps[1]!.id });
+    // Everyone in the room gets the same call.
+    expect((await ps[0]!.api.post<CallTokenDto>(`/api/calls/rooms/${room.id}/token`)).body.callId).toBe(res.body.callId);
 
     const claims = jwt.verify(res.body.token, LIVEKIT_SECRET) as LivekitClaims;
     expect(claims.sub).toBe(ps[1]!.id);
     expect(claims.name).toBe(ps[1]!.auth.user.displayName);
     expect(JSON.parse(claims.metadata)).toEqual({ username: ps[1]!.username, avatarColor: ps[1]!.auth.user.avatarColor });
     expect(claims.video).toMatchObject({
-      room: callRoomName(room.id),
+      room: callRoomName(res.body.callId),
       roomJoin: true,
       canPublish: true,
       canSubscribe: true,
@@ -92,8 +95,8 @@ describe('call tokens', () => {
     });
     expect(claims.video.canPublishSources.sort()).toEqual(['camera', 'microphone', 'screen_share', 'screen_share_audio']);
     const lifetime = claims.exp - Math.floor(Date.now() / 1000);
-    expect(lifetime).toBeGreaterThan(500);
-    expect(lifetime).toBeLessThanOrEqual(600);
+    expect(lifetime).toBeGreaterThan(90);
+    expect(lifetime).toBeLessThanOrEqual(120);
   });
 
   it('refuses outsiders, anonymous users, unknown and closed rooms', async () => {
@@ -123,7 +126,7 @@ describe('call presence', () => {
     const [a, b, c] = ps as [TestPlayer, TestPlayer, TestPlayer];
     const seenByC = new EventRecorder<CallStateDto>(c.socket, 'call:state');
 
-    expect(await emitOk(a.socket, 'call:join', { roomId: room.id })).toEqual({ roomId: room.id, participantIds: [a.id] });
+    expect(await emitOk(a.socket, 'call:join', { roomId: room.id })).toMatchObject({ roomId: room.id, participantIds: [a.id] });
     await seenByC.next((s) => s.participantIds.length === 1);
     // A duplicate join from the same socket changes nothing.
     expect((await emitOk<CallStateDto>(a.socket, 'call:join', { roomId: room.id })).participantIds).toEqual([a.id]);
@@ -150,29 +153,35 @@ describe('call presence', () => {
     expect(status).toMatchObject({ ok: false, error: { code: 'NOT_ROOM_MEMBER' } });
   });
 
-  it('evicts kicked and leaving members from the call and closes it with the room', async () => {
+  it('evicts kicked members from the call, but leaving or closing the room does not end it', async () => {
     const { room, ps } = await roomWith(3);
     const [host, b, c] = ps as [TestPlayer, TestPlayer, TestPlayer];
     for (const p of ps) await emitOk(p.socket, 'call:join', { roomId: room.id });
-    const roomName = callRoomName(room.id);
+    const { callId } = await emitOk<CallStateDto>(host.socket, 'call:status', { roomId: room.id });
+    const roomName = callRoomName(callId!);
 
     const endedForB = new EventRecorder<CallEndedPayload>(b.socket, 'call:ended');
     const stateSeenByHost = new EventRecorder<CallStateDto>(host.socket, 'call:state');
     expect((await host.api.post(`/api/rooms/${room.id}/kick`, { userId: b.id })).status).toBe(200);
-    expect(await endedForB.next()).toEqual({ roomId: room.id, reason: 'KICKED' });
+    expect(await endedForB.next()).toEqual({ callId, roomId: room.id, reason: 'KICKED' });
     expect((await stateSeenByHost.next((s) => !s.participantIds.includes(b.id))).participantIds).toHaveLength(2);
-    expect(admin.removed).toContainEqual([roomName, b.id]);
+    await expect.poll(() => admin.removed).toContainEqual([roomName, b.id]);
 
     // A kicked player can no longer get a token.
     expect((await b.api.post(`/api/calls/rooms/${room.id}/token`)).status).toBe(403);
+    expect((await b.api.post(`/api/calls/${callId}/token`)).status).toBe(403);
 
     const endedForC = new EventRecorder<CallEndedPayload>(c.socket, 'call:ended');
     await c.api.post(`/api/rooms/${room.id}/leave`);
-    expect(await endedForC.next()).toEqual({ roomId: room.id, reason: 'LEFT_ROOM' });
-    expect(admin.removed).toContainEqual([roomName, c.id]);
-    expect(admin.deleted).toEqual([]);
-
     await host.api.post(`/api/rooms/${room.id}/leave`);
+    const still = await emitOk<CallStateDto>(c.socket, 'call:status', { callId });
+    expect(still.participantIds.sort()).toEqual([host.id, c.id].sort());
+    expect(endedForC.received).toEqual([]);
+
+    // The call ends when the last person leaves it.
+    await emitOk(host.socket, 'call:leave', { callId });
+    expect(admin.deleted).toEqual([]);
+    await emitOk(c.socket, 'call:leave', { callId });
     await expect.poll(() => admin.deleted).toEqual([roomName]);
   });
 });

@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { MAX_VOLUME, volumePercent } from '../call-audio';
 import type { CallParticipant } from '../call-participants';
 import { audioPrefFor, useCallStore } from '../call.store';
@@ -6,8 +7,15 @@ import { cn } from '../../../shared/utilities/format';
 import { MicOffIcon, SpeakerIcon, SpeakerOffIcon } from './call-icons';
 import { ParticipantAvatar, SpeakingBars } from './VideoTile';
 
+interface ParticipantAudioListProps {
+  participants: CallParticipant[];
+  badge?(participant: CallParticipant): ReactNode;
+  /** Extra control per person, e.g. the host's remove button. */
+  action?(participant: CallParticipant): ReactNode;
+}
+
 /** Listener-side volume (0–200%) and mute per player, plus mute-all and output device. */
-export function ParticipantAudioList({ participants }: { participants: CallParticipant[] }) {
+export function ParticipantAudioList({ participants, badge, action }: ParticipantAudioListProps) {
   const audioPrefs = useCallStore((s) => s.audioPrefs);
   const allMuted = useCallStore((s) => s.allMuted);
   const outputDevices = useCallStore((s) => s.outputDevices);
@@ -40,7 +48,8 @@ export function ParticipantAudioList({ participants }: { participants: CallParti
             <div className="flex items-center gap-2">
               <ParticipantAvatar participant={p} size={22} />
               <span className="min-w-0 flex-1 truncate font-semibold">{p.name}</span>
-              {p.micEnabled ? <SpeakingBars active={p.isSpeaking} /> : <MicOffIcon className="text-rose-400" aria-label="Microphone off" />}
+              {badge?.(p)}
+              {p.away ? <span className="text-muted">Reconnecting…</span> : p.micEnabled ? <SpeakingBars active={p.isSpeaking} /> : <MicOffIcon className="text-rose-400" aria-label="Microphone off" />}
               <button
                 type="button"
                 onClick={() => toggleParticipantMute(p.identity)}
@@ -54,6 +63,7 @@ export function ParticipantAudioList({ participants }: { participants: CallParti
               >
                 {pref.muted ? <SpeakerOffIcon /> : <SpeakerIcon />}
               </button>
+              {action?.(p)}
             </div>
             <label className="mt-1 flex items-center gap-2">
               <span className="sr-only">Volume for {p.name}</span>

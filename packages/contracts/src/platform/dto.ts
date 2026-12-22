@@ -342,8 +342,11 @@ export interface CallConfigDto {
   enabled: boolean;
 }
 
-/** Short-lived LiveKit credentials for one game room's call. */
+/** Short-lived LiveKit credentials for one call. */
 export interface CallTokenDto {
+  callId: string;
+  /** The game room this call was opened from, if any. */
+  roomId: string | null;
   /** LiveKit server URL the browser connects to. */
   url: string;
   token: string;
@@ -359,15 +362,86 @@ export interface CallParticipantMetadata {
   avatarColor: string;
 }
 
-export interface CallStateDto {
-  roomId: string;
-  participantIds: string[];
+export type CallKind = 'VOICE' | 'VIDEO';
+export type CallInvitePolicy = 'EVERYONE' | 'HOST';
+
+export interface CallPersonDto {
+  user: UserSummary;
+  /** `reconnecting`: connection lost, place kept for a minute. */
+  status: 'connected' | 'reconnecting';
 }
 
-export type CallEndedReason = 'LEFT_ROOM' | 'KICKED' | 'ROOM_CLOSED';
+export type CallInvitationStatus = 'RINGING' | 'ACCEPTED' | 'DECLINED' | 'MISSED' | 'CANCELLED' | 'CLOSED';
+
+/** Someone invited to a call who is not in it (their latest invitation). */
+export interface CallInviteeDto {
+  invitationId: string;
+  user: UserSummary;
+  inviterId: string;
+  status: CallInvitationStatus;
+}
+
+/** A live call. It exists on its own: rooms and games never decide when it ends. */
+export interface CallDto {
+  id: string;
+  roomId: string | null;
+  kind: CallKind;
+  hostId: string;
+  invitePolicy: CallInvitePolicy;
+  /** Nobody new can join or be invited. */
+  locked: boolean;
+  maxParticipants: number;
+  startedAt: string;
+  people: CallPersonDto[];
+  invitees: CallInviteeDto[];
+}
+
+/** What someone sees before joining. */
+export interface CallPreviewDto {
+  call: CallDto;
+  /** People in the call whom the viewer has blocked. */
+  blockedIds: string[];
+}
+
+/** `call` is sent to people in the call only; room members just see who is there. */
+export interface CallStateDto {
+  /** null when the room has no live call. */
+  callId: string | null;
+  roomId: string | null;
+  /** Everyone connected right now. */
+  participantIds: string[];
+  call?: CallDto;
+}
+
+/** An invitation as the invited person (and the inviter) sees it. */
+export interface CallInvitationDto {
+  id: string;
+  callId: string;
+  kind: CallKind;
+  inviter: UserSummary;
+  invitee: UserSummary;
+  status: CallInvitationStatus;
+  ringUntil: string;
+  /** Who is in the call. */
+  people: UserSummary[];
+}
+
+export type CallEndedReason =
+  /** Left a quick match, whose call is for its players only. */
+  | 'LEFT_ROOM'
+  /** Kicked from the game room the call was opened in. */
+  | 'KICKED'
+  | 'ROOM_CLOSED'
+  /** Removed by the call's host. */
+  | 'REMOVED'
+  /** The host ended the call for everyone. */
+  | 'ENDED'
+  /** The same person joined another call. */
+  | 'JOINED_ELSEWHERE';
 
 export interface CallEndedPayload {
-  roomId: string;
+  callId: string;
+  roomId: string | null;
   reason: CallEndedReason;
 }
 

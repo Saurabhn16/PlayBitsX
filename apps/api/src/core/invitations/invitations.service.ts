@@ -3,6 +3,7 @@ import type { Prisma } from '@prisma/client';
 import { prisma } from '../../infrastructure/database/prisma';
 import { socketGateway } from '../../infrastructure/socket/socket.gateway';
 import { Errors } from '../../shared/errors/app-error';
+import { platformEvents } from '../events/platform-events';
 import { friendsService } from '../friends/friends.service';
 import { requireGame } from '../game-registry/game-registry';
 import { notificationsService } from '../notifications/notifications.service';
@@ -134,6 +135,28 @@ export const invitationsService = {
     emitUpdate(toDto(updated));
   },
 
+  /** Blocking someone voids pending invitations between the two. */
+  async cancelBetween(a: string, b: string): Promise<void> {
+    const rows = await prisma.gameInvitation.findMany({
+      where: {
+        status: 'PENDING',
+        OR: [
+          { inviterId: a, inviteeId: b },
+          { inviterId: b, inviteeId: a },
+        ],
+      },
+      select: { id: true },
+    });
+    for (const { id } of rows) {
+      const updated = await prisma.gameInvitation.update({
+        where: { id },
+        data: { status: 'CANCELLED', respondedAt: new Date() },
+        include: invitationInclude,
+      });
+      emitUpdate(toDto(updated));
+    }
+  },
+
   /** Periodic sweep (see main.ts). */
   async expireStale(): Promise<number> {
     const result = await prisma.gameInvitation.updateMany({
@@ -143,3 +166,7 @@ export const invitationsService = {
     return result.count;
   },
 };
+
+export function registerInvitationSubscribers(): void {
+  platformEvents.on('user.blocked', ({ blockerId, blockedId }) => invitationsService.cancelBetween(blockerId, blockedId));
+}

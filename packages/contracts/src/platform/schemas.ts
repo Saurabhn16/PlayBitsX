@@ -81,6 +81,26 @@ export const ListRoomsQuerySchema = z.object({ gameId: gameId.optional() });
 // ── Invitations ─────────────────────────────────────────────────────
 export const CreateInvitationSchema = z.object({ roomId: id, inviteeId: id });
 
+// ── Calls ───────────────────────────────────────────────────────────
+export const MAX_CALL_PARTICIPANTS = 16;
+
+export const CreateCallSchema = z.object({
+  kind: z.enum(['VOICE', 'VIDEO']).default('VOICE'),
+  inviteeIds: z.array(id).max(MAX_CALL_PARTICIPANTS - 1).default([]),
+});
+export type CreateCallInput = z.infer<typeof CreateCallSchema>;
+
+export const CallUserSchema = z.object({ userId: id });
+
+export const UpdateCallSchema = z.object({ invitePolicy: z.enum(['EVERYONE', 'HOST']), locked: z.boolean() }).partial();
+export type UpdateCallInput = z.infer<typeof UpdateCallSchema>;
+
+/** A call by its id, or the live call of a game room. */
+export const CallRefSchema = z.union([z.object({ callId: id }), z.object({ roomId: id })]);
+export type CallRef = z.infer<typeof CallRefSchema>;
+/** `replaced`: another tab or device of the same person took the call over. */
+export const CallLeaveSchema = z.object({ replaced: z.boolean().optional() });
+
 // ── Matchmaking ─────────────────────────────────────────────────────
 export const MatchmakingJoinSchema = z.object({
   gameId,

@@ -50,15 +50,19 @@ export const PlatformEvents = {
     ended: 'session:ended',
   },
   call: {
-    /** client → server: announce being connected to / leaving the room's call */
+    /** client → server: announce being connected to / leaving a call (by call or room id) */
     join: 'call:join',
     leave: 'call:leave',
     /** client → server: who is currently in the room's call (ack: CallStateDto) */
     status: 'call:status',
-    /** server → room channel: the room's call participants changed */
+    /** server → call channel (full details) and room channel (who is there): the call changed */
     state: 'call:state',
-    /** server → user: you were removed from a call (left or kicked from the room, room closed) */
+    /** server → user: a call is over for you (removed, ended, joined another) */
     ended: 'call:ended',
+    /** server → user: someone is calling you */
+    invited: 'call:invited',
+    /** server → inviter and invitee: an invitation was answered, missed, cancelled or closed */
+    invitationUpdated: 'call:invitation:updated',
   },
   chat: {
     send: 'chat:send',

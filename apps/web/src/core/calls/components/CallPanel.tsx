@@ -1,5 +1,7 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
+import { useNavigate } from 'react-router';
 import { Spinner } from '../../../shared/components/ui';
+import { routes } from '../../../shared/constants/routes';
 import { cn } from '../../../shared/utilities/format';
 import {
   CHROME,
@@ -16,14 +18,14 @@ import {
   type Size,
   type SizedMode,
 } from '../call-panel.geometry';
-import { orderParticipants, pickMainParticipant, type CallParticipant } from '../call-participants';
+import { pickMainParticipant, type CallParticipant } from '../call-participants';
 import { supportsScreenShare } from '../call-support';
 import { useCallStore } from '../call.store';
+import { useCallPeople } from '../use-call-people';
 import {
   CameraIcon,
   CameraOffIcon,
   CompactIcon,
-  ExitFullscreenIcon,
   ExpandIcon,
   FullscreenIcon,
   GripIcon,
@@ -45,19 +47,20 @@ import { VideoTile } from './VideoTile';
 const PANEL_SHELL =
   'fixed z-40 flex flex-col overflow-hidden rounded-2xl border border-indigo-400/25 bg-[#0b1124]/95 text-ink shadow-[0_18px_50px_-12px_rgba(0,0,0,0.75),0_0_0_1px_rgba(99,102,241,0.15)] backdrop-blur-md';
 
-/** Floating in-game call UI: expanded, compact, minimized bubble or fullscreen. */
+/** Thumbnails that fit the panel; the call page shows everyone. */
+const MAX_THUMBNAILS = 4;
+
+/** Floating call window: expanded, compact or a minimized bubble. */
 export function CallPanel() {
   const bounds = usePanelBounds();
   const layout = useCallStore((s) => s.layout);
-  const participants = useCallStore((s) => s.participants);
   const pinnedId = useCallStore((s) => s.pinnedId);
   const lastSpeakerId = useCallStore((s) => s.lastSpeakerId);
 
-  const ordered = useMemo(() => orderParticipants(participants), [participants]);
+  const ordered = useCallPeople();
   const main = pickMainParticipant(ordered, pinnedId, lastSpeakerId);
   const others = ordered.filter((p) => p.identity !== main?.identity);
 
-  if (layout.mode === 'fullscreen') return <FullscreenCall participants={ordered} />;
   if (layout.mode === 'minimized') return <MinimizedBubble bounds={bounds} participants={ordered} />;
   return <FloatingPanel bounds={bounds} mode={layout.mode} main={main} others={others} all={ordered} />;
 }
@@ -95,7 +98,9 @@ function FloatingPanel({ bounds, mode, main, others, all }: FloatingPanelProps) 
   const corner = useCallStore((s) => s.layout.placement.corner);
   const pinnedId = useCallStore((s) => s.pinnedId);
   const canPlayAudio = useCallStore((s) => s.canPlayAudio);
+  const callId = useCallStore((s) => s.callId);
   const { setMode, setWidth, resetLayout, pin, startAudio } = useCallStore.getState();
+  const navigate = useNavigate();
   const [peopleOpen, setPeopleOpen] = useState(false);
   const [resizing, setResizing] = useState<{ start: number; width: number } | null>(null);
 
@@ -126,7 +131,7 @@ function FloatingPanel({ bounds, mode, main, others, all }: FloatingPanelProps) 
     <section
       data-testid="call-panel"
       data-mode={mode}
-      aria-label="Room voice and video call"
+      aria-label="Voice and video call"
       className={cn(PANEL_SHELL, !dragging && !resizing && 'transition-[left,top] duration-200 ease-out', (dragging || resizing) && 'select-none')}
       style={{ left: position.x, top: position.y, width: size.width, height: size.height }}
     >
@@ -148,7 +153,7 @@ function FloatingPanel({ bounds, mode, main, others, all }: FloatingPanelProps) 
             <HeaderButton label="Minimize call" testId="call-minimize" onClick={() => setMode('minimized')}>
               <MinimizeIcon />
             </HeaderButton>
-            <HeaderButton label="Full screen call" testId="call-fullscreen" onClick={() => setMode('fullscreen')}>
+            <HeaderButton label="Open call page" testId="call-fullscreen" onClick={() => callId && navigate(routes.call(callId))}>
               <FullscreenIcon />
             </HeaderButton>
           </div>
@@ -204,9 +209,19 @@ function FloatingPanel({ bounds, mode, main, others, all }: FloatingPanelProps) 
 
       {hasThumbs && (
         <div className="flex shrink-0 gap-1 px-1 py-1" style={{ height: CHROME.thumbnails }} data-testid="call-thumbnails">
-          {others.map((p) => (
+          {others.slice(0, MAX_THUMBNAILS).map((p) => (
             <VideoTile key={p.identity} participant={p} pinned={pinnedId === p.identity} onSelect={() => pin(p.identity)} className="min-w-0 flex-1" />
           ))}
+          {others.length > MAX_THUMBNAILS && (
+            <button
+              type="button"
+              aria-label={`Show everyone (${others.length - MAX_THUMBNAILS} more)`}
+              onClick={() => callId && navigate(routes.call(callId))}
+              className="w-9 shrink-0 rounded-lg bg-white/10 text-xs font-bold hover:bg-white/20"
+            >
+              +{others.length - MAX_THUMBNAILS}
+            </button>
+          )}
         </div>
       )}
 
@@ -237,13 +252,14 @@ function FloatingPanel({ bounds, mode, main, others, all }: FloatingPanelProps) 
   );
 }
 
-function CallStatusChip({ count }: { count: number }) {
+export function CallStatusChip({ count }: { count: number }) {
   const status = useCallStore((s) => s.status);
+  const inRoom = useCallStore((s) => Boolean(s.call?.roomId));
   const live = status === 'connected';
   return (
     <span className="flex min-w-0 items-center gap-1.5 text-xs font-semibold tracking-wide">
       <HeadsetIcon className="shrink-0 text-indigo-300" />
-      <span className="truncate">Room call</span>
+      <span className="truncate">{live && count === 1 ? 'Waiting for friends' : inRoom ? 'Room call' : 'Call'}</span>
       <span
         className={cn(
           'flex items-center gap-1 rounded-full px-1.5 py-px text-[10px] font-bold uppercase',
@@ -318,27 +334,27 @@ function ControlButton({ label, testId, onClick, tone, pressed, busy, small, chi
 }
 
 interface CallControlsProps {
-  compact: boolean;
+  compact?: boolean;
   peopleOpen: boolean;
   onPeople(): void;
-  onExpand(): void;
+  onExpand?(): void;
   participantCount: number;
-  fullscreen?: boolean;
+  /** The call page's bigger touch targets. */
+  large?: boolean;
 }
 
-export function CallControls({ compact, peopleOpen, onPeople, onExpand, participantCount, fullscreen }: CallControlsProps) {
+export function CallControls({ compact = false, peopleOpen, onPeople, onExpand, participantCount, large }: CallControlsProps) {
   const mic = useCallStore((s) => s.mic);
   const camera = useCallStore((s) => s.camera);
   const screen = useCallStore((s) => s.screen);
   const pending = useCallStore((s) => s.pending);
   const connected = useCallStore((s) => s.status === 'connected');
-  const { toggle, leave, setMode } = useCallStore.getState();
-  const lastSizedMode = useCallStore((s) => s.layout.lastSizedMode);
+  const { toggle, leave } = useCallStore.getState();
 
   return (
     <div
-      className={cn('flex shrink-0 items-center justify-center gap-1.5 px-2', fullscreen && 'gap-3')}
-      style={{ height: fullscreen ? 64 : compact ? CHROME.compactControls : CHROME.controls }}
+      className={cn('flex shrink-0 items-center justify-center gap-1.5 px-2', large && 'gap-3 *:h-11')}
+      style={{ height: large ? 64 : compact ? CHROME.compactControls : CHROME.controls }}
       data-no-drag
     >
       <ControlButton
@@ -383,14 +399,9 @@ export function CallControls({ compact, peopleOpen, onPeople, onExpand, particip
           </span>
         </ControlButton>
       )}
-      {compact && (
+      {compact && onExpand && (
         <ControlButton label="Expand call" testId="call-expand" tone="neutral" small onClick={onExpand}>
           <ExpandIcon />
-        </ControlButton>
-      )}
-      {fullscreen && (
-        <ControlButton label="Exit full screen" testId="call-exit-fullscreen" tone="neutral" onClick={() => setMode(lastSizedMode)}>
-          <ExitFullscreenIcon />
         </ControlButton>
       )}
       <ControlButton label="Leave call" testId="call-leave" tone="danger" small={compact} onClick={() => void leave()}>
@@ -434,55 +445,5 @@ function MinimizedBubble({ bounds, participants }: { bounds: Bounds; participant
         </span>
       )}
     </button>
-  );
-}
-
-function FullscreenCall({ participants }: { participants: CallParticipant[] }) {
-  const pinnedId = useCallStore((s) => s.pinnedId);
-  const lastSizedMode = useCallStore((s) => s.layout.lastSizedMode);
-  const { setMode, pin } = useCallStore.getState();
-  const [peopleOpen, setPeopleOpen] = useState(false);
-
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setMode(lastSizedMode);
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [lastSizedMode, setMode]);
-
-  const n = participants.length;
-  const grid = n <= 1 ? 'grid-cols-1' : n <= 4 ? 'grid-cols-1 sm:grid-cols-2' : 'grid-cols-2 sm:grid-cols-3';
-  return (
-    <section
-      data-testid="call-panel"
-      data-mode="fullscreen"
-      aria-label="Room voice and video call, full screen"
-      className="fixed inset-0 z-50 flex flex-col bg-[#060914]/97 pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] backdrop-blur"
-    >
-      <div className="flex items-center px-4 py-2">
-        <CallStatusChip count={n} />
-      </div>
-      <div className="flex min-h-0 flex-1 gap-3 px-3">
-        <div className={cn('grid min-h-0 flex-1 auto-rows-fr gap-2', grid)}>
-          {participants.map((p) => (
-            <VideoTile key={p.identity} participant={p} main pinned={pinnedId === p.identity} onSelect={() => pin(p.identity)} />
-          ))}
-        </div>
-        {peopleOpen && (
-          <aside className="absolute inset-x-3 bottom-20 max-h-[60%] overflow-y-auto rounded-xl border border-line bg-[#0b1124] p-3 sm:static sm:max-h-none sm:w-72">
-            <ParticipantAudioList participants={participants} />
-          </aside>
-        )}
-      </div>
-      <CallControls
-        compact={false}
-        fullscreen
-        peopleOpen={peopleOpen}
-        onPeople={() => setPeopleOpen((v) => !v)}
-        onExpand={() => setMode('expanded')}
-        participantCount={n}
-      />
-    </section>
   );
 }

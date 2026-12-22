@@ -1,4 +1,4 @@
-import { PlatformEvents, type CallStateDto } from '@bitlobby/contracts';
+import { PlatformEvents, type CallDto, type CallRef, type CallStateDto } from '@bitlobby/contracts';
 import { create } from 'zustand';
 import { ApiError, errorMessage } from '../../infrastructure/api/http-client';
 import { emitCommand } from '../../infrastructure/socket/socket-client';
@@ -12,6 +12,11 @@ import type { CallSession, MediaKind } from './call-session';
 import { setSoundDucking } from '../../shared/audio/sounds';
 import { supportsCalls } from './call-support';
 
+export interface JoinOptions {
+  mic?: boolean;
+  camera?: boolean;
+}
+
 export type CallStatus = 'idle' | 'connecting' | 'connected' | 'reconnecting';
 
 interface CallState {
@@ -22,8 +27,14 @@ interface CallState {
   /** Who is in the call of the context room (from the platform socket). */
   presence: CallStateDto | null;
 
-  /** Room whose call we are in (or connecting/reconnecting to). */
+  /** The call we are in (or connecting/reconnecting to); null until the server has named a room's call. */
+  callId: string | null;
+  /** The game room that call was opened from, if any. */
   roomId: string | null;
+  /** Host, settings, people and invitations of our call, from the server. */
+  call: CallDto | null;
+  /** Our identity in the call. */
+  myId: string | null;
   status: CallStatus;
   participants: CallParticipant[];
   /** Bumped on every media change so video tiles re-attach tracks. */
@@ -44,9 +55,13 @@ interface CallState {
 
   loadConfig(): Promise<void>;
   setContext(roomId: string | null): void;
-  setPresence(state: CallStateDto): void;
-  join(roomId: string, options?: { mic?: boolean; silent?: boolean }): Promise<void>;
-  leave(message?: string): Promise<void>;
+  /** A call changed: ours, or the one of the room on screen. */
+  applyState(state: CallStateDto): void;
+  /** Details of our call from a REST answer. */
+  applyCall(call: CallDto): void;
+  join(ref: CallRef, options?: JoinOptions): Promise<void>;
+  /** `replaced`: another tab or device of ours took the call over. */
+  leave(message?: string, replaced?: boolean): Promise<void>;
   /** Re-join after a page refresh, if this tab was in a call. */
   resume(): Promise<void>;
   /** Re-announce call presence after the platform socket reconnects. */
@@ -69,7 +84,17 @@ const AUDIO_PREFS_KEY = 'bitlobby:call-audio';
 const LAYOUT_KEY = 'bitlobby:call-panel';
 const REJOIN_DELAYS_MS = [1_000, 2_000, 4_000, 8_000, 15_000];
 /** Server-side refusals: retrying cannot help. */
-const FINAL_ERRORS = new Set(['NOT_ROOM_MEMBER', 'ROOM_CLOSED', 'NOT_FOUND', 'CALLS_DISABLED', 'UNAUTHORIZED']);
+const FINAL_ERRORS = new Set([
+  'NOT_ROOM_MEMBER',
+  'ROOM_CLOSED',
+  'NOT_FOUND',
+  'CALLS_DISABLED',
+  'UNAUTHORIZED',
+  'CALL_ENDED',
+  'CALL_FULL',
+  'CALL_LOCKED',
+  'CALL_NOT_ALLOWED',
+]);
 
 function readSession<T>(key: string, fallback: T): T {
   try {
@@ -88,8 +113,18 @@ function writeSession(key: string, value: unknown): void {
   }
 }
 
-const initialLayout = () =>
-  readSession<PanelLayoutState>(LAYOUT_KEY, defaultPanelLayout(typeof window === 'undefined' ? 1280 : window.innerWidth));
+function initialLayout(): PanelLayoutState {
+  const layout = readSession<PanelLayoutState>(LAYOUT_KEY, defaultPanelLayout(typeof window === 'undefined' ? 1280 : window.innerWidth));
+  // Saved by an earlier version whose panel had a full-screen mode (now the call page).
+  return ['expanded', 'compact', 'minimized'].includes(layout.mode) ? layout : { ...layout, mode: layout.lastSizedMode };
+}
+
+/** The call this tab is in, to rejoin after a refresh, and whether we were muted. */
+interface SavedCall {
+  callId: string | null;
+  mic: boolean;
+}
+const savedCall = () => readSession<SavedCall>(ACTIVE_CALL_KEY, { callId: null, mic: false });
 
 let session: CallSession | null = null;
 /** Increments on every join/leave so stale async work can tell it was superseded. */
@@ -106,7 +141,10 @@ if (import.meta.env.DEV && typeof window !== 'undefined') {
 }
 
 const idle = {
+  callId: null,
   roomId: null,
+  call: null,
+  myId: null,
   status: 'idle' as CallStatus,
   participants: [] as CallParticipant[],
   lastSpeakerId: null,
@@ -152,7 +190,7 @@ export const useCallStore = create<CallState>((set, get) => {
     await current?.leave();
   };
 
-  const scheduleRejoin = (roomId: string, mic: boolean, attempt: number) => {
+  const scheduleRejoin = (callId: string, mic: boolean, attempt: number) => {
     const gen = generation;
     if (attempt >= REJOIN_DELAYS_MS.length) {
       void get().leave('Lost connection to the call. Rejoin when your connection is back.');
@@ -160,24 +198,30 @@ export const useCallStore = create<CallState>((set, get) => {
     }
     set({ status: 'reconnecting' });
     const run = async () => {
-      if (gen !== generation || get().roomId !== roomId) return;
+      if (gen !== generation) return;
       if (!navigator.onLine) {
         window.addEventListener('online', () => void run(), { once: true });
         return;
       }
-      const ok = await connect(roomId, mic, gen, true);
-      if (!ok && gen === generation && get().roomId === roomId) scheduleRejoin(roomId, mic, attempt + 1);
+      const ok = await connect({ callId }, { mic }, gen, true);
+      if (!ok && gen === generation) scheduleRejoin(callId, mic, attempt + 1);
     };
     rejoinTimer = setTimeout(() => void run(), REJOIN_DELAYS_MS[attempt]);
   };
 
   /** Fetches a fresh token and connects. Returns false on a retryable failure. */
-  const connect = async (roomId: string, mic: boolean, gen: number, retrying: boolean): Promise<boolean> => {
+  const connect = async (ref: CallRef, { mic = true, camera = false }: JoinOptions, gen: number, retrying: boolean): Promise<boolean> => {
     let created: CallSession | null = null;
     try {
       // The LiveKit SDK is loaded on first join, keeping it out of the main bundle.
-      const [token, { CallSession }] = await Promise.all([api.calls.token(roomId), import('./call-session')]);
-      if (gen !== generation) return true;
+      const [token, { CallSession }] = await Promise.all([api.calls.token(ref), import('./call-session')]);
+      const { callId } = token;
+      if (gen !== generation) {
+        // Left while the token was on its way: give the place back.
+        if (get().callId !== callId) emitCommand(PlatformEvents.call.leave, { callId }).catch(() => undefined);
+        return true;
+      }
+      set({ callId, roomId: token.roomId, myId: token.identity });
       created = new CallSession({
         onChange: refresh,
         onConnectionChange: (state) => {
@@ -195,10 +239,11 @@ export const useCallStore = create<CallState>((set, get) => {
             generation++;
             set({ ...idle });
           } else if (outcome.kind === 'final') {
-            void get().leave(outcome.message ?? undefined);
+            void get().leave(outcome.message ?? undefined, outcome.replaced);
           } else {
             set({ participants: [] });
-            scheduleRejoin(roomId, get().mic || mic, 0);
+            // Someone who had muted themselves must come back muted.
+            scheduleRejoin(callId, savedCall().mic, 0);
           }
         },
       });
@@ -210,11 +255,12 @@ export const useCallStore = create<CallState>((set, get) => {
       session = created;
       session.applyAudio(get().audioPrefs, get().allMuted);
       set({ status: 'connected' });
-      writeSession(ACTIVE_CALL_KEY, { roomId, mic });
-      emitCommand(PlatformEvents.call.join, { roomId }).catch(() => undefined);
+      writeSession(ACTIVE_CALL_KEY, { callId, mic });
+      get().announce();
       refresh();
       void refreshDevices();
       if (mic) await get().toggle('microphone');
+      if (camera && session === created) await get().toggle('camera');
       return true;
     } catch (err) {
       await created?.leave();
@@ -257,43 +303,57 @@ export const useCallStore = create<CallState>((set, get) => {
       set((s) => ({ contextRoomId, presence: s.presence?.roomId === contextRoomId ? s.presence : null }));
     },
 
-    setPresence(state) {
-      if (state.roomId === get().contextRoomId) set({ presence: state });
+    applyState(state) {
+      if (state.roomId && state.roomId === get().contextRoomId) set({ presence: state });
+      if (state.call) get().applyCall(state.call);
     },
 
-    async join(roomId, options = {}) {
+    applyCall(call) {
+      const { callId, call: before, myId } = get();
+      if (call.id !== callId) return;
+      set({ call });
+      if (!before || before.hostId === call.hostId) return;
+      if (call.hostId === myId) toast.info("You're now the host of the call");
+      else toast.info(`${call.people.find((p) => p.user.id === call.hostId)?.user.displayName ?? 'Someone else'} is now the host of the call`);
+    },
+
+    async join(ref, options = {}) {
       const current = get();
-      if (current.roomId === roomId && current.status !== 'idle') return; // already in (or joining) this call
-      if (current.roomId) await get().leave();
+      const same = 'callId' in ref ? current.callId === ref.callId : current.roomId === ref.roomId;
+      if (same && current.status !== 'idle') return; // already in (or joining) this call
+      if (current.status !== 'idle') await get().leave();
       const gen = ++generation;
-      set({ ...idle, roomId, status: 'connecting' });
-      const mic = options.mic ?? true;
+      set({ ...idle, ...ref, status: 'connecting' });
       if (!supportsCalls()) {
         await get().leave('This browser does not support voice and video calls.');
         return;
       }
-      await connect(roomId, mic, gen, false);
+      await connect(ref, options, gen, false);
     },
 
-    async leave(message) {
-      const roomId = get().roomId;
+    async leave(message, replaced = false) {
+      const { callId } = get();
       generation++;
       writeSession(ACTIVE_CALL_KEY, null);
       await teardown();
       set({ ...idle });
-      if (roomId) emitCommand(PlatformEvents.call.leave, { roomId }).catch(() => undefined);
+      if (callId) emitCommand(PlatformEvents.call.leave, { callId, replaced }).catch(() => undefined);
       if (message) toast.error(message);
     },
 
     async resume() {
-      const saved = readSession<{ roomId: string | null; mic: boolean }>(ACTIVE_CALL_KEY, { roomId: null, mic: false });
-      if (!saved.roomId || get().status !== 'idle') return;
-      await get().join(saved.roomId, { mic: saved.mic });
+      const saved = savedCall();
+      if (!saved.callId || get().status !== 'idle') return;
+      await get().join({ callId: saved.callId }, { mic: saved.mic });
     },
 
     announce() {
-      const { roomId, status } = get();
-      if (roomId && status === 'connected') emitCommand(PlatformEvents.call.join, { roomId }).catch(() => undefined);
+      const { callId, status } = get();
+      if (!callId || status !== 'connected') return;
+      emitCommand<CallStateDto>(PlatformEvents.call.join, { callId }).then(get().applyState, (err: unknown) => {
+        // The call ended, or we lost our place, while this tab was offline.
+        if (err instanceof ApiError && FINAL_ERRORS.has(err.code) && get().callId === callId) void get().leave(err.message);
+      });
     },
 
     async toggle(kind) {
@@ -305,8 +365,8 @@ export const useCallStore = create<CallState>((set, get) => {
         if (message) toast.error(message);
       } finally {
         set((s) => ({ pending: { ...s.pending, [kind]: false } }));
-        const roomId = get().roomId;
-        if (session === current && roomId) writeSession(ACTIVE_CALL_KEY, { roomId, mic: current.micEnabled });
+        const { callId } = get();
+        if (session === current && callId) writeSession(ACTIVE_CALL_KEY, { callId, mic: current.micEnabled });
         refresh();
       }
     },

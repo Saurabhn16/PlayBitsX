@@ -21,6 +21,21 @@ Headless Chrome drove the full flow at **phone 390×844 (touch)**, **tablet 820�
 - **Flow:** login → dashboard → Friends → account menu → notifications → lobby → a full 2-player game (by tap on touch sizes) → result → leaderboard → match detail.
 - **Result:** at every size, no page was wider than the screen (no sideways scrolling) and there were no console or page errors.
 
+## Independent calls, plan phase S1 (2026-12-22, branch `feature/independent-calls`)
+
+| Suite | Result |
+|---|---|
+| Typecheck: API, web | ✅ clean |
+| Unit + architecture: API / web | ✅ 90 / 44 |
+| API integration, 9 files in 4 shards with a database each (`calls.lifecycle.test.ts` adds 15) | ✅ 57 / 57 |
+| Migration compared with the Prisma schema | ✅ no difference |
+| Builds: `tsup`, `vite build` (main 526 kB) | ✅ |
+| Headless Chrome with fake camera/mic and LiveKit 1.9.0; desktop, tablet and phone sizes | ✅ 29 / 29 |
+
+- **Browser run:** start with two friends, ring and join on a phone, decline, a friend's friend joins (scenario C), a Bingo game during the call, leaving game and room, refresh, closed tab, host handover, one person remaining (scenario F), removal, end for everyone, video with preview, second tab, blocking.
+- **Bugs found and fixed there:** your own camera went black when a second person joined; toasts covered the call controls on phones; the host was told that the host had ended the call.
+- **Not tested:** real Android and iPhone devices.
+
 ## Audio/video calls (2026-12-21, branch `feature/audio-video-calls`)
 
 | Suite | Result |

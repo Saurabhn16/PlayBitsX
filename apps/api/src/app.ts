@@ -4,6 +4,7 @@ import express, { type Express } from 'express';
 import helmet from 'helmet';
 import { env } from './config/env';
 import { authRoutes } from './core/auth/auth.routes';
+import { blockRoutes } from './core/blocks/blocks.routes';
 import { callRoutes } from './core/calls/calls.routes';
 import { chatRoutes } from './core/chat/chat.routes';
 import { friendRoutes } from './core/friends/friends.routes';
@@ -44,6 +45,7 @@ export function createApp(): Express {
   app.use('/api/users', userRoutes());
   app.use('/api/profiles', profileRoutes());
   app.use('/api/friends', friendRoutes());
+  app.use('/api/blocks', blockRoutes());
   app.use('/api/notifications', notificationRoutes());
   app.use('/api/invitations', invitationRoutes());
   app.use('/api/games', gameRoutes());
